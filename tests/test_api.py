@@ -45,6 +45,18 @@ class TestAPIServer(unittest.TestCase):
         StateManager._instance = self.original_state_instance
         self.temp_dir.cleanup()
 
+    def test_setup_model_matching_and_eta_expire_when_progress_stalls(self):
+        self.assertTrue(self.wizard._model_names_match(r"C:\\models\\Qwen-Model.gguf", "qwen-model.gguf"))
+        self.assertFalse(self.wizard._model_names_match("another-model.gguf", "qwen-model.gguf"))
+
+        self.wizard.status = "running"
+        self.wizard.progress_percent = 20
+        self.wizard.progress_samples.extend(((10.0, 10.0), (30.0, 20.0)))
+        with patch("setup_wizard.time.monotonic", return_value=40.0):
+            self.assertEqual(self.wizard._estimate_eta_seconds(), 160)
+        with patch("setup_wizard.time.monotonic", return_value=121.0):
+            self.assertIsNone(self.wizard._estimate_eta_seconds())
+
     def test_status_endpoint(self):
         resp = self.client.get("/api/status")
         self.assertEqual(resp.status_code, 200)

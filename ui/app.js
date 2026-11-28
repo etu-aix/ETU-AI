@@ -2433,6 +2433,7 @@ function startPollingSetupProgress() {
 
       const bar = document.getElementById("wizard-progress-bar");
       const percentEl = document.getElementById("wizard-progress-percent");
+      const etaEl = document.getElementById("wizard-progress-eta");
       const statusText = document.getElementById("wizard-progress-status");
       const progressTrack = document.querySelector("#wizard-step-3 .wizard-progress-track");
       const installVisual = document.querySelector("#wizard-step-3 .wizard-install-visual");
@@ -2442,6 +2443,16 @@ function startPollingSetupProgress() {
       const progress = Math.min(100, Math.max(0, Number(data.progress_percent) || 0));
       if (bar) bar.style.width = `${progress}%`;
       if (percentEl) percentEl.textContent = `${Math.round(progress)} %`;
+      if (etaEl) {
+        const eta = Number(data.eta_seconds);
+        if (data.status === "completed") etaEl.textContent = "Terminée";
+        else if (data.status !== "running") etaEl.textContent = "";
+        else if (Number.isFinite(eta) && eta >= 0) {
+          if (eta < 60) etaEl.textContent = "Encore quelques secondes";
+          else if (eta < 3600) etaEl.textContent = `Encore ~${Math.ceil(eta / 60)} min`;
+          else etaEl.textContent = `Encore ~${Math.floor(eta / 3600)} h ${Math.ceil((eta % 3600) / 60)} min`;
+        } else etaEl.textContent = "Estimation en cours…";
+      }
       if (progressTrack) {
         progressTrack.setAttribute("aria-valuenow", String(Math.round(progress)));
         progressTrack.dataset.state = data.status;

@@ -5,6 +5,7 @@ et le démarrage supervisé du serveur d'IA sur le port configuré avec retour d
 """
 
 from collections.abc import Callable
+from collections import deque
 import errno
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -122,6 +123,8 @@ class SetupWizardManager:
             {"id": "service", "title": "Démarrage et validation de l'inférence", "status": "pending"},
         ]
         self.progress_percent = 0.0
+        self.setup_started_at: Optional[float] = None
+        self.progress_samples: deque[tuple[float, float]] = deque(maxlen=120)
         self.logs: list[str] = []
         self.error_message: Optional[str] = None
         self.beacon_process: Optional[subprocess.Popen] = None
@@ -210,9 +213,18 @@ class SetupWizardManager:
         try:
             with urllib.request.urlopen(f"{beacon_url()}/api/status", timeout=3) as resp:
                 status = json.loads(resp.read().decode("utf-8"))
-            return status.get("status") == "running" and status.get("active_model") == Path(filename).stem
+            return status.get("status") == "running" and self._model_names_match(status.get("active_model"), filename)
         except Exception:
             return False
+
+    @staticmethod
+    def _model_names_match(active_model: Any, filename: str) -> bool:
+        """Compare Beacon model identifiers whether they include a path or extension."""
+        if not isinstance(active_model, str) or not active_model.strip():
+            return False
+        active_name = Path(active_model.replace("\\", "/")).name
+        expected_name = Path(filename.replace("\\", "/")).name
+        return Path(active_name).stem.casefold() == Path(expected_name).stem.casefold()
 
     def ensure_beacon_running(self) -> bool:
         """Démarre le service MAIA-Beacon en arrière-plan s'il n'est pas déjà actif."""
@@ -425,6 +437,8 @@ class SetupWizardManager:
                 "current_step": self.current_step_index,
                 "steps": self.steps,
                 "progress_percent": round(self.progress_percent, 1),
+                "elapsed_seconds": max(0, int(time.monotonic() - self.setup_started_at)) if self.setup_started_at else 0,
+                "eta_seconds": self._estimate_eta_seconds(),
                 "logs": self.logs[-50:],  # 50 dernières lignes de logs
                 "error_message": self.error_message,
                 "app_state": self.state_mgr.get_state(),
@@ -447,6 +461,9 @@ class SetupWizardManager:
             self.storage.set_setting("setup_deferred", "false")
             self.current_step_index = 0
             self.progress_percent = 5.0
+            self.setup_started_at = time.monotonic()
+            self.progress_samples.clear()
+            self.progress_samples.append((self.setup_started_at, self.progress_percent))
             self.error_message = None
             self.cancel_event.clear()
             self.setup_process = None
@@ -669,19 +686,80 @@ class SetupWizardManager:
 
             # Attente de disponibilité de Beacon
             self.add_log("Validation de l'API Beacon et du chargement du modèle...")
-            deadline = time.monotonic() + 300
+            # Loading a multi-gigabyte model can take longer than Beacon's API boot.
+            # Keep polling while exposing the last observed state in the setup logs.
+            startup_timeout = max(300, int(cfg_data.get("startup_timeout_seconds", 300)))
+            deadline = time.monotonic() + startup_timeout
             service_ready = False
+            selection_started = False
+            last_status: dict[str, Any] = {}
+            next_diagnostic = time.monotonic() + 15
             while time.monotonic() < deadline:
                 self._check_cancelled()
                 if self.beacon_process.poll() is not None:
                     raise RuntimeError(f"Le processus Beacon s'est arrêté prématurément (code {self.beacon_process.returncode})")
-                if self.is_model_ready(primary_model["filename"]):
+                try:
+                    with urllib.request.urlopen(beacon_url() + "/api/status", timeout=3) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                    if isinstance(payload, dict):
+                        last_status = payload
+                except (OSError, ValueError, UnicodeError):
+                    last_status = {}
+
+                if last_status.get("status") == "error":
+                    raise RuntimeError(last_status.get("error_message") or "MAIA-Beacon a échoué au chargement du modèle.")
+
+                if last_status.get("type") == "beacon" and not selection_started:
+                    available = last_status.get("available_models")
+                    if isinstance(available, list) and not any(
+                        self._model_names_match(model, primary_model["filename"]) for model in available
+                    ):
+                        raise RuntimeError(
+                            f"MAIA-Beacon répond, mais ne trouve pas le modèle « {primary_model['filename']} » dans son dossier de modèles."
+                        )
+                    selection = {
+                        "model": Path(primary_model["filename"]).stem,
+                        "context_size": int(cfg_data.get("context_size", 4096)),
+                        "thinking": True,
+                        "thinking_effort": "medium",
+                    }
+                    request = urllib.request.Request(
+                        beacon_url() + "/api/select",
+                        data=json.dumps(selection).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    try:
+                        with urllib.request.urlopen(request, timeout=15) as response:
+                            result = json.loads(response.read().decode("utf-8"))
+                    except urllib.error.HTTPError as exc:
+                        try:
+                            details = json.loads(exc.read().decode("utf-8"))
+                            reason = details.get("detail") or details.get("error") or str(exc)
+                        except (ValueError, UnicodeError):
+                            reason = str(exc)
+                        raise RuntimeError(f"MAIA-Beacon a refusé le chargement du modèle : {reason}") from exc
+                    if isinstance(result, dict) and (result.get("status") == "error" or result.get("success") is False):
+                        raise RuntimeError(result.get("message") or result.get("error") or "MAIA-Beacon a refusé le chargement du modèle.")
+                    selection_started = True
+                    self.add_log(f"[i] Chargement du modèle « {primary_model['filename']} » demandé à MAIA-Beacon.")
+
+                if time.monotonic() >= next_diagnostic:
+                    state = last_status.get("status", "API indisponible")
+                    active = last_status.get("active_model") or "aucun modèle actif"
+                    self.add_log(f"[i] Démarrage toujours en cours : état Beacon « {state} », modèle « {active} ».")
+                    next_diagnostic = time.monotonic() + 30
+                if last_status.get("status") == "running" and self._model_names_match(
+                    last_status.get("active_model"), primary_model["filename"]
+                ):
                     service_ready = True
                     break
                 time.sleep(1)
 
             if not service_ready:
-                raise RuntimeError("Délai d'attente dépassé pour la mise en ligne de MAIA-Beacon.")
+                state = last_status.get("status", "API indisponible")
+                active = last_status.get("active_model") or "aucun modèle actif"
+                raise RuntimeError(f"Délai dépassé après {startup_timeout // 60} min : MAIA-Beacon répond avec l'état « {state} » et le modèle « {active} ».")
 
             with self.lock:
                 self._check_cancelled()
@@ -728,6 +806,25 @@ class SetupWizardManager:
                 self.steps[step_idx]["status"] = status
             if progress is not None:
                 self.progress_percent = progress
+                now = time.monotonic()
+                self.progress_samples.append((now, progress))
+                while self.progress_samples and now - self.progress_samples[0][0] > 90:
+                    self.progress_samples.popleft()
+
+    def _estimate_eta_seconds(self) -> Optional[int]:
+        """Estimate remaining time from observed overall progress; omit it while stalled."""
+        if self.status != "running" or len(self.progress_samples) < 2:
+            return None
+        start_time, start_progress = self.progress_samples[0]
+        end_time, end_progress = self.progress_samples[-1]
+        now = time.monotonic()
+        if now - end_time > 90:
+            return None
+        elapsed = end_time - start_time
+        rate = (end_progress - start_progress) / elapsed if elapsed > 0 else 0
+        if elapsed < 10 or rate < 0.015:
+            return None
+        return max(0, min(24 * 60 * 60, int((100 - self.progress_percent) / rate)))
 
 
 # Instance globale partagée
