@@ -229,9 +229,12 @@ jobs:
               $serverProcess = Get-Process -Id $serverPid -ErrorAction SilentlyContinue
               if ($serverProcess -and -not $serverProcess.WaitForExit(10000)) { Stop-Process -Id $serverPid -Force -ErrorAction SilentlyContinue }
             }
+            Write-Host 'Completed server process cleanup.'
             if ($launcher -and (Get-Process -Id $launcher.Id -ErrorAction SilentlyContinue)) {
               try { & taskkill.exe /PID $launcher.Id /T /F 2>$null | Out-Null } catch { }
             }
+            Write-Host 'Completed launcher process cleanup.'
+            $global:LASTEXITCODE = 0
           }
       - name: Smoke test with a standard Windows account
         shell: pwsh
