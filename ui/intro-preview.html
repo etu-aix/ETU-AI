@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>ETU-AI — Aperçu de l’introduction</title>
+  <link rel="stylesheet" href="/static/style.css?v=maia-provider-color-2">
+  <style>
+    html, body { width: 100%; min-height: 100%; margin: 0; }
+    body { overflow: hidden; background: var(--bg-primary); }
+    .wizard-intro { position: fixed; inset: 0; }
+    .preview-replay {
+      position: fixed; z-index: 2; top: 16px; right: 16px; min-height: 40px;
+      padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--text-muted) 25%, transparent);
+      border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-main);
+      font: inherit; cursor: pointer;
+    }
+    .preview-replay:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .preview-replay { display: none; } }
+  </style>
+</head>
+<body>
+  <main id="wizard-container" aria-label="Aperçu de l’introduction ETU-AI">
+    <div id="wizard-intro" class="wizard-intro" aria-label="Présentation d’ETU-AI">
+      <div class="wizard-intro-glow" aria-hidden="true"></div>
+      <div class="wizard-intro-scene">
+        <img class="wizard-intro-logo" src="/static/setup-mascot.svg?v=setup-assistant-7" alt="">
+        <div class="wizard-intro-copy">
+          <p>Bonjour, moi c’est</p>
+          <strong>ETU-AI<span>.</span></strong>
+          <p class="wizard-intro-message">Je suis là pour vous accompagner.</p>
+        </div>
+      </div>
+    </div>
+    <button class="preview-replay" type="button" id="replay">Rejouer l’introduction</button>
+  </main>
+  <script>
+    const intro = document.getElementById("wizard-intro");
+    document.getElementById("replay").addEventListener("click", () => {
+      intro.classList.remove("is-arriving");
+      intro.querySelectorAll(".wizard-intro-logo, .wizard-intro-glow, .wizard-intro-copy p, .wizard-intro-copy strong")
+        .forEach((element) => { element.style.animation = "none"; void element.offsetWidth; element.style.animation = ""; });
+    });
+  </script>
+</body>
+</html>
