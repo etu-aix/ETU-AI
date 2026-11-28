@@ -4,6 +4,10 @@ Dans **Paramètres → Modèles → Modèles locaux**, la liste des modèles ins
 
 Assistant local pour les étudiants du BUT Informatique. L'interface et le bridge restent sur `127.0.0.1:8900` et `127.0.0.1:8901`. MAIA-Beacon écoute par défaut sur `127.0.0.1:11343`.
 
+## Désinstallation Windows
+
+Dans **Paramètres → Installation → Maintenance**, **Désinstaller** ferme ETU-AI puis ouvre le désinstalleur Windows. Cette action est disponible dans la version installée par le setup ; elle conserve les données locales, modèles et dépendances téléchargées après l’installation.
+
 ## Démarrer en développement (Windows)
 
 ```powershell

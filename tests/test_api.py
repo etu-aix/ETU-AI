@@ -76,6 +76,7 @@ class TestAPIServer(unittest.TestCase):
         choice = self.client.put("/api/updates/app/choice", json={"version": "v0.9.1", "choice": "later"},
                                  headers={"Origin": "http://127.0.0.1:8900"})
         self.assertEqual(choice.status_code, 200)
+
         with patch.object(api_server, "latest_app_release", return_value=release), \
              patch.object(api_server, "installed_version", return_value="v0.9.0"), \
              patch.object(api_server, "is_newer_version", return_value=True), \
@@ -90,6 +91,42 @@ class TestAPIServer(unittest.TestCase):
         self.assertTrue(linux["update_available"])
         self.assertFalse(linux["installer_available"])
         self.assertIsNone(linux["installer"])
+
+    def test_packaged_uninstall_starts_supervisor_and_closes_the_app(self):
+        original_power_state = api_server._power_state
+        original_server = getattr(app.state, "uvicorn_server", None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "installer").mkdir()
+            (root / "unins000.exe").write_bytes(b"MZ")
+            (root / "installer" / "uninstall_supervisor.ps1").write_text("# supervisor", encoding="utf-8")
+            pid_file = root / "etu-ai-companion-test.pid"
+            pid_file.write_text("4242", encoding="ascii")
+            app.state.uvicorn_server = object()
+            api_server._power_state = "awake"
+            try:
+                with patch.object(api_server, "require_local_admin"), \
+                     patch.object(api_server, "BASE_DIR", root), \
+                     patch.object(api_server, "_packaged_windows_install", return_value=True), \
+                     patch.object(api_server, "companion_pid_file", return_value=pid_file), \
+                     patch.object(api_server.tempfile, "gettempdir", return_value=directory), \
+                     patch.object(api_server.subprocess, "Popen") as launch, \
+                     patch.object(api_server.threading, "Thread") as end_thread:
+                    response = self.client.post("/api/app/uninstall", headers={"Origin": "http://127.0.0.1:8900"})
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"state": "uninstalling"})
+                command = launch.call_args.args[0]
+                self.assertEqual(command[8:11], ["4242", str(root / "unins000.exe"), str(root)])
+                self.assertTrue(Path(command[5]).is_file())
+                end_thread.return_value.start.assert_called_once_with()
+            finally:
+                api_server._power_state = original_power_state
+                if original_server is None:
+                    delattr(app.state, "uvicorn_server")
+                else:
+                    app.state.uvicorn_server = original_server
+
 
     def test_app_installer_download_uses_latest_platform_asset_and_disposes_temp_file(self):
         import hashlib
