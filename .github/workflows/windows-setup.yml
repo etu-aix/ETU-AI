@@ -193,7 +193,9 @@ jobs:
           $launcher = $null
           $serverPid = 0
           try {
+            Write-Host 'Starting packaged launcher.'
             $launcher = Start-Process -FilePath $launcherPath -ArgumentList @('--mode', 'local') -WorkingDirectory $installRoot -WindowStyle Hidden -PassThru
+            Write-Host "Packaged launcher started with PID $($launcher.Id)."
             $deadline = [DateTime]::UtcNow.AddSeconds(90)
             $ready = $false
             do {
@@ -203,12 +205,22 @@ jobs:
               } catch { }
               Start-Sleep -Seconds 1
             } while ([DateTime]::UtcNow -lt $deadline)
-            if (-not $ready) { throw 'ETU-AI.exe did not start the local app with external network access blocked.' }
+            if (-not $ready) {
+              $launcher.Refresh()
+              throw "ETU-AI.exe did not start the local app with external network access blocked (launcherExited=$($launcher.HasExited); launcherExitCode=$($launcher.ExitCode))."
+            }
+            Write-Host 'Local app status endpoint is online.'
             $launchMode = Invoke-RestMethod -Uri 'http://127.0.0.1:8900/api/launch-mode' -TimeoutSec 3
             $serverPid = [int]$launchMode.pid
+            Write-Host "Launch mode endpoint returned server PID $serverPid."
             & $python -c "import os,sqlite3; db=sqlite3.connect(os.environ['SMOKE_CHAT_DB']); assert db.execute('SELECT value FROM smoke').fetchone()[0] == 'existing-chat-data'; db.close()"
             if ($LASTEXITCODE -ne 0) { throw 'The app did not preserve its existing SQLite conversation data on startup.' }
+            Write-Host 'Conversation fixture remained intact after startup.'
             Invoke-RestMethod -Uri 'http://127.0.0.1:8900/api/power/shutdown' -Method Post -Headers @{ Origin = 'http://127.0.0.1:8900' } -TimeoutSec 5 | Out-Null
+            Write-Host 'Local app shutdown endpoint accepted the request.'
+          } catch {
+            Write-Host "Offline launcher smoke test failed: $($_.Exception.ToString())"
+            throw
           } finally {
             if ($serverPid -le 0) {
               try { $serverPid = [int](Invoke-RestMethod -Uri 'http://127.0.0.1:8900/api/launch-mode' -TimeoutSec 2).pid } catch { }
