@@ -11,6 +11,19 @@ from pathlib import Path
 
 
 class InstallerConfigTests(unittest.TestCase):
+    def test_uninstall_supervisor_is_shipped_and_confined_to_the_install(self):
+        root = Path(__file__).resolve().parents[1]
+        api = (root / "api_server.py").read_text(encoding="utf-8")
+        supervisor = (root / "installer" / "uninstall_supervisor.ps1").read_text(encoding="utf-8")
+        setup = (root / "installer" / "setup.iss").read_text(encoding="utf-8")
+
+        self.assertIn('@app.post("/api/app/uninstall")', api)
+        self.assertIn('BASE_DIR / "installer" / "uninstall_supervisor.ps1"', api)
+        self.assertIn('str(uninstaller), str(BASE_DIR)', api)
+        self.assertIn("'unins000.exe'", supervisor)
+        self.assertIn("$uninstallerPath.StartsWith($installRoot.TrimEnd('\\') + '\\'", supervisor)
+        self.assertIn('Source: "..\\release-payload\\*"; DestDir: "{app}"', setup)
+
     def test_setup_seeds_config_once_and_excludes_it_from_overwrites(self):
         script = (Path(__file__).resolve().parents[1] / "installer" / "setup.iss").read_text(encoding="utf-8")
         lines = [line.strip() for line in script.splitlines() if line.lstrip().startswith("Source:")]

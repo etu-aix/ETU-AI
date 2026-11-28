@@ -448,7 +448,23 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   }
   document.getElementById("btn-settings-repair")?.addEventListener("click", () => document.getElementById("btn-reinstall-app")?.click());
-  document.getElementById("btn-settings-uninstall")?.addEventListener("click", () => showToast("La désinstallation sera disponible avec le programme d’installation de bureau.", "info"));
+  document.getElementById("btn-settings-uninstall")?.addEventListener("click", async (event) => {
+    if (!window.confirm("ETU-AI va se fermer et ouvrir le désinstalleur Windows. Continuer ?")) return;
+    const button = event.currentTarget;
+    const status = document.getElementById("settings-uninstall-status");
+    button.disabled = true;
+    if (status) status.textContent = "Fermeture d’ETU-AI et ouverture du désinstalleur…";
+    try {
+      const response = await fetch("/api/app/uninstall", { method: "POST" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || "Impossible de lancer la désinstallation.");
+      showToast("Le désinstalleur Windows va s’ouvrir.", "info");
+    } catch (error) {
+      if (status) status.textContent = error.message || "La désinstallation a échoué.";
+      showToast(error.message || "La désinstallation a échoué.", "warning");
+      button.disabled = false;
+    }
+  });
   document.getElementById("btn-settings-dependencies")?.addEventListener("click", () => showToast("La désinstallation des dépendances sera disponible avec le programme d’installation de bureau.", "info"));
   document.getElementById("btn-settings-reinstall-server")?.addEventListener("click", reinstallServerVariant);
   document.getElementById("settings-beacon-port-form")?.addEventListener("submit", updateBeaconPort);
@@ -4069,6 +4085,7 @@ async function startDirectAppUpdate() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Impossible de lancer l’installation.");
       appUpdateActivity = { ...appUpdateActivity, status: "installing", message: "ETU-AI redémarre pour appliquer la mise à jour…" };
+      showPowerTransition("restart");
     } catch (error) {
       appUpdateActivity = { ...appUpdateActivity, status: "error", message: error.message };
     }

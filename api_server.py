@@ -499,6 +499,54 @@ def install_direct_app_update(request: Request, version: str):
     return {"status": "installing"}
 
 
+@app.post("/api/app/uninstall")
+def uninstall_app(request: Request):
+    """Start the Inno Setup uninstaller after ETU-AI and its companion close."""
+    global _power_state
+    require_local_admin(request)
+    uninstaller = BASE_DIR / "unins000.exe"
+    supervisor_source = BASE_DIR / "installer" / "uninstall_supervisor.ps1"
+    if not _packaged_windows_install() or not uninstaller.is_file() or not supervisor_source.is_file():
+        raise HTTPException(status_code=400, detail="La désinstallation est disponible uniquement dans la version Windows installée.")
+    if not getattr(app.state, "uvicorn_server", None):
+        raise HTTPException(status_code=409, detail="Arrêt disponible depuis le lanceur ETU-AI")
+    with _power_condition:
+        if _power_state in {"entering_sleep", "waking", "shutting_down"} or _inference_reinstall_pending:
+            raise HTTPException(status_code=409, detail="Une autre opération est en cours")
+        _power_state = "shutting_down"
+
+    launcher_pid = os.environ.get("ETU_LAUNCHER_PID", "0")
+    if not launcher_pid.isdigit():
+        launcher_pid = "0"
+    companion_pid = 0
+    companion_file = companion_pid_file(BASE_DIR)
+    try:
+        recorded_pid = companion_file.read_text(encoding="ascii").strip()
+        if re.fullmatch(r"[1-9]\d{0,9}", recorded_pid):
+            companion_pid = int(recorded_pid)
+    except OSError:
+        pass
+
+    supervisor_path = Path(tempfile.gettempdir()) / f"etu-ai-uninstall-{uuid4().hex}.ps1"
+    try:
+        supervisor_path.write_text(supervisor_source.read_text(encoding="utf-8"), encoding="utf-8-sig")
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(supervisor_path),
+             str(os.getpid()), launcher_pid, str(companion_pid), str(uninstaller), str(BASE_DIR),
+             str(companion_file), str(supervisor_path)],
+            cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError as exc:
+        supervisor_path.unlink(missing_ok=True)
+        with _power_condition:
+            _power_state = "awake"
+        raise HTTPException(status_code=500, detail=f"Impossible de préparer la désinstallation : {exc}") from exc
+
+    threading.Thread(target=_end_app, daemon=True).start()
+    return {"state": "uninstalling"}
+
+
 class UpdateChoiceRequest(BaseModel):
     version: str = Field(pattern=r"^v?\d+(?:\.\d+){1,3}$", max_length=128)
     choice: Literal["open", "later"]
