@@ -59,6 +59,25 @@ try {
       }
     }
   }
+  # The server may spawn Python workers that outlive its main PID. They hold
+  # python.exe open and make Inno Setup abort with DeleteFile error 5. Only
+  # stop processes whose executable is inside this exact installation tree.
+  $installPrefix = $installDir.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+  $ownedProcesses = Get-CimInstance Win32_Process | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)
+  }
+  foreach ($ownedProcess in $ownedProcesses) {
+    Stop-Process -Id $ownedProcess.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  $processDeadline = [DateTime]::UtcNow.AddSeconds(10)
+  do {
+    $remainingOwned = Get-CimInstance Win32_Process | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)
+    }
+    if (-not $remainingOwned) { break }
+    Start-Sleep -Milliseconds 250
+  } while ([DateTime]::UtcNow -lt $processDeadline)
+  if ($remainingOwned) { throw 'ETU-AI processes still hold files in the installation folder.' }
   if ($CompanionPid -gt 0) {
     $candidate = Get-Process -Id $CompanionPid -ErrorAction SilentlyContinue
     $expectedCompanion = [IO.Path]::GetFullPath($AppCompanion)
