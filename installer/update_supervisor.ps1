@@ -37,16 +37,28 @@ function Write-UpdateStatus([string]$status, [string]$message) {
 
 $deadline = [DateTime]::UtcNow.AddSeconds(90)
 do {
-  $alive = $false
-  foreach ($processId in @($ServerPid, $LauncherPid)) {
-    if ($processId -gt 0 -and (Get-Process -Id $processId -ErrorAction SilentlyContinue)) { $alive = $true }
-  }
-  if (-not $alive) { break }
+  $server = if ($ServerPid -gt 0) { Get-Process -Id $ServerPid -ErrorAction SilentlyContinue } else { $null }
+  if (-not $server) { break }
   Start-Sleep -Milliseconds 250
 } while ([DateTime]::UtcNow -lt $deadline)
+$server = if ($ServerPid -gt 0) { Get-Process -Id $ServerPid -ErrorAction SilentlyContinue } else { $null }
 
 try {
-  if ($alive) { throw 'ETU-AI did not shut down before the installer timeout.' }
+  if ($server) { throw 'ETU-AI server did not shut down before the installer timeout.' }
+  # run_launcher.py waits on the server child. Once that server has exited,
+  # reap the launcher parent too so Inno Setup does not wait on its process.
+  if ($LauncherPid -gt 0) {
+    $launcher = Get-Process -Id $LauncherPid -ErrorAction SilentlyContinue
+    if ($launcher -and $launcher.Path) {
+      $expectedLauncher = [IO.Path]::GetFullPath($AppLauncher)
+      $expectedPython = [IO.Path]::GetFullPath((Join-Path $installDir 'python\python.exe'))
+      $actualLauncher = [IO.Path]::GetFullPath([string]$launcher.Path)
+      if ([string]::Equals($actualLauncher, $expectedLauncher, [StringComparison]::OrdinalIgnoreCase) -or
+          [string]::Equals($actualLauncher, $expectedPython, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Process -Id $LauncherPid -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
   if ($CompanionPid -gt 0) {
     $candidate = Get-Process -Id $CompanionPid -ErrorAction SilentlyContinue
     $expectedCompanion = [IO.Path]::GetFullPath($AppCompanion)
