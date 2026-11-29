@@ -35,7 +35,7 @@ function Write-UpdateStatus([string]$status, [string]$message) {
   Move-Item -LiteralPath $temporaryStatus -Destination $statusFile -Force
 }
 
-$deadline = [DateTime]::UtcNow.AddSeconds(90)
+$deadline = [DateTime]::UtcNow.AddSeconds(15)
 do {
   $server = if ($ServerPid -gt 0) { Get-Process -Id $ServerPid -ErrorAction SilentlyContinue } else { $null }
   if (-not $server) { break }
@@ -44,7 +44,22 @@ do {
 $server = if ($ServerPid -gt 0) { Get-Process -Id $ServerPid -ErrorAction SilentlyContinue } else { $null }
 
 try {
-  if ($server) { throw 'ETU-AI server did not shut down before the installer timeout.' }
+  if ($server) {
+    # The API shutdown hook can leave Uvicorn or native worker threads alive.
+    # After the graceful window, kill only the server PID if its executable is
+    # confirmed to belong to this installation.
+    $serverInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $ServerPid" -ErrorAction SilentlyContinue
+    $installPrefix = $installDir.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $serverInfo.ExecutablePath -or -not $serverInfo.ExecutablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+      throw 'ETU-AI server did not shut down and its executable path could not be verified.'
+    }
+    Stop-Process -Id $ServerPid -Force -ErrorAction SilentlyContinue
+    $serverDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ((Get-Process -Id $ServerPid -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $serverDeadline) {
+      Start-Sleep -Milliseconds 200
+    }
+    if (Get-Process -Id $ServerPid -ErrorAction SilentlyContinue) { throw 'ETU-AI server process could not be stopped.' }
+  }
   # run_launcher.py waits on the server child. Once that server has exited,
   # reap the launcher parent too so Inno Setup does not wait on its process.
   if ($LauncherPid -gt 0) {
