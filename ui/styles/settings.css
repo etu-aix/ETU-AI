@@ -96,6 +96,11 @@
 .download-clear-history { padding: 4px 0; border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: .75rem; cursor: pointer; }
 .download-clear-history:hover { color: var(--text-main); }
 .download-manager-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 18px; padding: 16px 4px; border: 0; border-radius: 0; background: transparent; }
+.download-manager-item--update > details { grid-column: 1 / -1; color: var(--text-muted); font-size: .82rem; }
+.app-update-release-notes > summary { cursor: pointer; }
+.app-update-release-notes-content { padding-top: 8px; overflow-wrap: anywhere; }
+.app-update-release-notes-content > :first-child { margin-top: 0; }
+.app-update-release-notes-content > :last-child { margin-bottom: 0; }
 .download-manager-item[data-status="completed"] { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 22px; }
 .download-manager-item[data-status="completed"] > span { grid-column: 3; grid-row: 1; }
 .download-manager-item[data-status="completed"] small { grid-column: 2; grid-row: 1; }

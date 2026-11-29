@@ -484,7 +484,9 @@ def install_direct_app_update(request: Request, version: str):
                 pass
             supervisor_source = BASE_DIR / "installer" / "update_supervisor.ps1"
             supervisor_path = Path(tempfile.gettempdir()) / f"etu-ai-update-{uuid4().hex}.ps1"
-            supervisor_path.write_text(supervisor_source.read_text(encoding="utf-8"), encoding="utf-8")
+            # Windows PowerShell 5.1 treats BOM-less UTF-8 scripts as the ANSI code page.
+            # Keep the French status messages intact when the supervisor writes its result.
+            supervisor_path.write_text(supervisor_source.read_text(encoding="utf-8"), encoding="utf-8-sig")
             subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(supervisor_path),
                               str(os.getpid()), launcher_pid, str(companion_pid), str(path), str(BASE_DIR / "ETU-AI.exe"),
                               str(BASE_DIR / "ETU-AI-Companion.exe"), str(companion_pid_file(BASE_DIR)), str(supervisor_path),

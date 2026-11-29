@@ -3723,7 +3723,9 @@ function resolveDownloadBanner(task = {}) {
 
 function recordDownloadSample(tasks, serverInstall = null) {
   const downloading = tasks.filter(task => task.status === "downloading");
-  if (!downloading.length && serverInstall?.status !== "running") {
+  const appDownloading = appUpdateActivity?.status === "downloading";
+  const appInstalling = appUpdateActivity?.status === "installing";
+  if (!downloading.length && serverInstall?.status !== "running" && !appDownloading && !appInstalling) {
     clearDownloadDashboard();
     return;
   }
@@ -3733,16 +3735,28 @@ function recordDownloadSample(tasks, serverInstall = null) {
   dashboard.dataset.idle = "false";
   const metrics = dashboard.querySelector(".download-metrics");
   if (metrics) metrics.hidden = false;
-  if (!document.getElementById("downloads-view")?.hidden) resolveDownloadBanner(downloading[0] || { kind: "engine" });
+  if (!document.getElementById("downloads-view")?.hidden) {
+    const bannerTask = downloading[0] || (appDownloading || appInstalling ? { kind: "update" } : { kind: "engine" });
+    resolveDownloadBanner(bannerTask);
+  }
   const now = Date.now();
   const elapsedSeconds = lastDownloadSampleAt ? Math.max((now - lastDownloadSampleAt) / 1000, 0.1) : 1;
   const active = tasks.filter(task => ["queued", "downloading"].includes(task.status));
   const serverDownloading = serverInstall?.status === "running" && serverInstall?.phase === "downloading";
+  const appDownloadedBytes = Number(appUpdateActivity?.downloadedBytes) || 0;
+  const previousAppBytes = previousDownloadedBytes.get("app-update");
+  const appDownloadedDelta = appDownloading && previousAppBytes !== undefined
+    ? Math.max(0, appDownloadedBytes - previousAppBytes) : 0;
+  if (appDownloading) previousDownloadedBytes.set("app-update", appDownloadedBytes);
+  else previousDownloadedBytes.delete("app-update");
+  const appDownloadSpeed = appDownloadedDelta / elapsedSeconds / 1024 ** 2;
   const network = downloading.reduce((sum, task) => sum + (Number(task.speed_mbps) || 0), 0)
-    + (serverDownloading ? Number(serverInstall.speed_mbps) || 0 : 0);
+    + (serverDownloading ? Number(serverInstall.speed_mbps) || 0 : 0)
+    + appDownloadSpeed;
   const total = active.reduce((sum, task) => sum + (Number(task.downloaded_bytes) || 0), 0)
-    + (serverDownloading ? Number(serverInstall.downloaded_bytes) || 0 : 0);
-  let diskBytes = 0;
+    + (serverDownloading ? Number(serverInstall.downloaded_bytes) || 0 : 0)
+    + (appDownloading ? appDownloadedBytes : 0);
+  let diskBytes = appDownloadedDelta;
   const currentIds = new Set();
   for (const task of tasks) {
     const id = task.task_id;
@@ -3761,6 +3775,7 @@ function recordDownloadSample(tasks, serverInstall = null) {
   } else {
     previousDownloadedBytes.delete("server-reinstall");
   }
+  if (appDownloading) currentIds.add("app-update");
   for (const id of previousDownloadedBytes.keys()) if (!currentIds.has(id)) previousDownloadedBytes.delete(id);
   const disk = diskBytes / elapsedSeconds / 1024 ** 2;
   downloadPeakSpeed = Math.max(downloadPeakSpeed, network);
@@ -3769,12 +3784,14 @@ function recordDownloadSample(tasks, serverInstall = null) {
   if (downloadSpeedHistory.length > 60) downloadSpeedHistory.splice(0, downloadSpeedHistory.length - 60);
   lastDownloadSampleAt = now;
   const setText = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
-  setText("download-current-speed", downloading.length || serverDownloading ? `${network.toFixed(1)} Mo/s` : "—");
+  setText("download-current-speed", downloading.length || serverDownloading || appDownloading ? `${network.toFixed(1)} Mo/s` : "—");
   setText("download-peak-speed", `${downloadPeakSpeed.toFixed(1)} Mo/s`);
   setText("download-total-size", formatDownloadBytes(total));
-  setText("download-disk-speed", downloading.length || serverDownloading ? `${disk.toFixed(1)} Mo/s` : "—");
-  const activeTransfers = downloading.length + Number(serverDownloading);
-  setText("download-active-count", `${activeTransfers || 1} transfert${activeTransfers > 1 ? "s" : ""} en cours`);
+  setText("download-disk-speed", downloading.length || serverDownloading || appDownloading ? `${disk.toFixed(1)} Mo/s` : "—");
+  const activeTransfers = downloading.length + Number(serverDownloading) + Number(appDownloading);
+  setText("download-active-count", appInstalling && activeTransfers === 0
+    ? "Installation de la mise à jour en cours"
+    : `${activeTransfers || 1} transfert${activeTransfers > 1 ? "s" : ""} en cours`);
   drawDownloadSpeedChart();
 }
 
@@ -3879,8 +3896,10 @@ function renderDownloadManager(tasks, serverInstall = null) {
   summary.textContent = activeCount
     ? `${activeCount} transfert${activeCount > 1 ? "s" : ""} à traiter`
     : "";
+  const previousNotes = list.querySelector(".app-update-release-notes");
+  const releaseNotesOpen = Boolean(previousNotes?.open && previousNotes.dataset.releaseVersion === String(appUpdateActivity?.version || ""));
   list.replaceChildren();
-  renderAppUpdateDownload(list);
+  renderAppUpdateDownload(list, releaseNotesOpen);
   const groups = {};
   for (const [key, label, empty] of [["running", "En cours", "Aucun téléchargement en cours."], ["queued", "En attente", "Aucun téléchargement en attente."], ["done", "Fait", "Aucun téléchargement terminé."]]) {
     const section = document.createElement("section");
@@ -4131,7 +4150,7 @@ async function startDirectAppUpdate() {
   }
 }
 
-function renderAppUpdateDownload(list) {
+function renderAppUpdateDownload(list, releaseNotesOpen = false) {
   if (!appUpdateActivity || !["available", "unknown", "downloading", "ready", "installing", "completed", "error"].includes(appUpdateActivity.status)) return;
   if (["available", "unknown"].includes(appUpdateActivity.status) && !appUpdateActivity.installer?.url) return;
   const row = document.createElement("article");
@@ -4169,10 +4188,16 @@ function renderAppUpdateDownload(list) {
   }
   if (appUpdateActivity.releaseNotes) {
     const notes = document.createElement("details");
+    notes.className = "app-update-release-notes";
+    notes.dataset.releaseVersion = String(appUpdateActivity.version || "");
+    notes.open = releaseNotesOpen;
     const summary = document.createElement("summary");
     summary.textContent = "Notes de version";
-    const content = document.createElement("p");
-    content.textContent = appUpdateActivity.releaseNotes;
+    const content = document.createElement("div");
+    content.className = "app-update-release-notes-content";
+    const renderer = new marked.Renderer();
+    renderer.html = token => escapeHtml(token.text);
+    content.append(safeFragment(marked.parse(String(appUpdateActivity.releaseNotes), { gfm: true, breaks: true, renderer })));
     notes.append(summary, content);
     row.append(notes);
   }
