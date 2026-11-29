@@ -88,7 +88,13 @@ try {
   # Relaunch the existing installation after success, cancellation, or failure.
   Remove-Item -LiteralPath $companionPidFilePath -Force -ErrorAction SilentlyContinue
   try {
-    if (Test-Path -LiteralPath $AppLauncher) {
+    $runtimePython = Join-Path $installDir 'python\python.exe'
+    $launcherScript = Join-Path $installDir 'run_launcher.py'
+    if ((Test-Path -LiteralPath $runtimePython) -and (Test-Path -LiteralPath $launcherScript)) {
+      # Avoid PyInstaller's one-file extraction into a temporary _MEI directory
+      # immediately after force-closing the previous launcher during an update.
+      Start-Process -FilePath $runtimePython -ArgumentList @("`"$launcherScript`"", '--downloads') -WorkingDirectory $installDir -WindowStyle Hidden
+    } elseif (Test-Path -LiteralPath $AppLauncher) {
       Start-Process -FilePath $AppLauncher -ArgumentList '--downloads' -WorkingDirectory $installDir -WindowStyle Hidden
     }
   } catch { }
