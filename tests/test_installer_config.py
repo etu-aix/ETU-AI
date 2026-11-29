@@ -162,8 +162,10 @@ class InstallerConfigTests(unittest.TestCase):
         self.assertIn("[Security.Cryptography.SHA256]::Create()", supervisor)
         self.assertLess(supervisor.index("$sha256.ComputeHash($packageStream)"), supervisor.index("Start-Process -FilePath $installerPath"))
         self.assertLess(supervisor.index("Start-Process -FilePath $installerPath"), supervisor.index("$packageStream.Dispose()"))
-        for flag in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR="):
+        for flag in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/FORCECLOSEAPPLICATIONS", "/DIR=", "/LOG="):
             self.assertIn(flag, supervisor)
+        self.assertIn("app-update-installer.log", supervisor)
+        self.assertIn("See $installerLog for details.", supervisor)
         self.assertIn("Write-UpdateStatus 'completed'", supervisor)
         self.assertIn("-ArgumentList '--downloads'", supervisor)
         self.assertIn('manifest["sha256"], str(manifest["size"])', api)

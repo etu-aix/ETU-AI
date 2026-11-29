@@ -25,6 +25,7 @@ if (-not $installerPath.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreC
 }
 $installDir = [IO.Path]::GetFullPath([IO.Path]::GetDirectoryName($AppLauncher))
 $statusFile = Join-Path $installDir 'storage\app-update-status.json'
+$installerLog = Join-Path $installDir 'storage\app-update-installer.log'
 function Write-UpdateStatus([string]$status, [string]$message) {
   $statusDir = Split-Path -Parent $statusFile
   [IO.Directory]::CreateDirectory($statusDir) | Out-Null
@@ -71,8 +72,10 @@ try {
     $actualSha256 = [BitConverter]::ToString($sha256.ComputeHash($packageStream)).Replace('-', '').ToLowerInvariant()
     if ($actualSha256 -ne $ExpectedSha256) { throw 'Installer hash changed after authentication.' }
     Write-UpdateStatus 'installing' 'Mise à jour en cours…'
-    $setup = Start-Process -FilePath $installerPath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$installDir`"") -WindowStyle Hidden -PassThru -Wait
-    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)." }
+    $setupArguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/FORCECLOSEAPPLICATIONS',
+      "/DIR=`"$installDir`"", "/LOG=`"$installerLog`"")
+    $setup = Start-Process -FilePath $installerPath -ArgumentList $setupArguments -WindowStyle Hidden -PassThru -Wait
+    if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode). See $installerLog for details." }
     Write-UpdateStatus 'completed' 'Mise à jour terminée.'
   } finally {
     if ($packageStream) { $packageStream.Dispose() }
