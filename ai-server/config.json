@@ -29,7 +29,9 @@
   "default_model_sha256": null,
   "binary_sha256": {
     "llama-server-v1.0.2-windows-x64-vulkan-openvino.zip": "310ddea565e169f12e5fc6c56e31f8e1e4a138343cd2848f16c97b44cd7195de",
-    "llama-server-v1.0.2-linux-x64-vulkan-openvino.tar.gz": "bbd82ba2ccf4451da9673d169c8643ddf1ab21a7a9b77948e71dd40a42e5ed10"
+    "llama-server-v1.0.2-linux-x64-vulkan-openvino.tar.gz": "bbd82ba2ccf4451da9673d169c8643ddf1ab21a7a9b77948e71dd40a42e5ed10",
+    "llama-server-v1.0.3-windows-x64-vulkan.zip": "c127445e0d67f9796dbc063166a8bbfb3e92f8a0b69602d6c400d7ed8f5e99b1",
+    "llama-server-v1.0.2-windows-x64-vulkan.zip": "1e1a6e9c0bf9ececb809007c04450042ff2cee74b3b1b0f74f747ff2d2b6f14d"
   },
   "default_model_repo": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
   "default_model_file": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf"

@@ -4,6 +4,8 @@ Le rendu Markdown utilise [Marked](https://marked.js.org/) 18.0.14, distribué s
 
 Les graphiques utilisent Apache ECharts 6.1.0, distribué sous licence Apache 2.0 et servi localement pour rester disponible hors ligne : [`echarts.LICENSE`](ui/vendor/echarts.LICENSE).
 
+Le rendu LaTeX utilise KaTeX 0.16.22, distribué sous licence MIT et servi localement avec ses polices pour rester disponible hors ligne : [`LICENSE`](ui/vendor/katex/LICENSE).
+
 L'ancien prototype `ui-beta`, créé par Phil Holden (2026), a servi de référence pour l'identité visuelle, les marqueurs de mise à jour partielle et l'interface de chat. Il ne fait pas partie de l'application active. Le travail d'interface d'ETU-AI reprend ces idées dans une implémentation locale avec rendu contrôlé.
 
 Copyright (c) 2026 Phil Holden

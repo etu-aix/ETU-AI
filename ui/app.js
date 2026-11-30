@@ -1727,9 +1727,9 @@ async function initSetupWizard() {
       const probe = await inspectWizardPort();
       if (!probe || probe.state !== "beacon") return;
       await saveBeaconPort(Number(wizardPort.value), true);
-      const response = await fetch("/api/setup/defer", { method: "POST" });
-      if (!response.ok) throw new Error("Impossible d’ouvrir ETU-AI.");
-      openMainApp();
+      detection.textContent = `MAIA-Beacon sur le port ${wizardPort.value} est sélectionné. Passez au choix du modèle.`;
+      showWizardStep(2);
+      await loadWizardModelSelection();
     } catch (error) {
       detection.textContent = error.message || "Impossible d’utiliser ce Beacon.";
     } finally { useBeaconButton.disabled = false; }
@@ -2444,11 +2444,11 @@ function startPollingSetupProgress() {
       if (bar) bar.style.width = `${progress}%`;
       if (percentEl) percentEl.textContent = `${Math.round(progress)} %`;
       if (etaEl) {
-        const eta = Number(data.eta_seconds);
+        const eta = data.eta_seconds == null ? Number.NaN : Number(data.eta_seconds);
         if (data.status === "completed") etaEl.textContent = "Terminée";
         else if (data.status !== "running") etaEl.textContent = "";
         else if (Number.isFinite(eta) && eta >= 0) {
-          if (eta < 60) etaEl.textContent = "Encore quelques secondes";
+          if (eta < 60) etaEl.textContent = "Moins d’une minute";
           else if (eta < 3600) etaEl.textContent = `Encore ~${Math.ceil(eta / 60)} min`;
           else etaEl.textContent = `Encore ~${Math.floor(eta / 3600)} h ${Math.ceil((eta % 3600) / 60)} min`;
         } else etaEl.textContent = "Estimation en cours…";
@@ -3502,7 +3502,7 @@ function dismissViewedResponseNotifications() {
   });
 }
 
-function addAppNotification(title, detail, kind = "info", { eventKey, conversationId } = {}) {
+function addAppNotification(title, detail, kind = "info", { eventKey, conversationId, action } = {}) {
   if (kind === "response" && isConversationVisible(conversationId)) return;
   if (kind === "power" && !document.hidden && document.hasFocus()) return;
   if (eventKey && notificationEventKeys.has(eventKey)) return;
@@ -3513,7 +3513,7 @@ function addAppNotification(title, detail, kind = "info", { eventKey, conversati
     localStorage.setItem(notificationEventStorageKey, JSON.stringify(keys));
   }
   const centerOpen = document.getElementById("notification-center")?.hidden === false && !document.hidden && document.hasFocus();
-  appNotifications.unshift({ id: crypto.randomUUID(), title, detail, kind, time: Date.now(), read: centerOpen, eventKey, conversationId });
+  appNotifications.unshift({ id: crypto.randomUUID(), title, detail, kind, time: Date.now(), read: centerOpen, eventKey, conversationId, action });
   appNotifications = appNotifications.slice(0, 50);
   localStorage.setItem(notificationStorageKey, JSON.stringify(appNotifications));
   renderAppNotifications();
@@ -3570,6 +3570,18 @@ function renderAppNotifications() {
     time.dateTime = new Date(item.time).toISOString();
     time.textContent = new Date(item.time).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
     copy.append(heading, detail, time);
+    if (item.action?.section) {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "etu-btn etu-btn-secondary notification-item-action";
+      action.textContent = item.action.label || "Voir";
+      action.addEventListener("click", () => {
+        document.getElementById("notification-center").hidden = true;
+        document.getElementById("btn-open-notifications")?.setAttribute("aria-expanded", "false");
+        showSettingsView(item.action.section);
+      });
+      copy.append(action);
+    }
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "notification-item-remove";
@@ -4094,6 +4106,12 @@ async function checkAppUpdates() {
         appUpdateActivity = { status: "unknown", installedVersion, version: data.version, url: data.url, installer: data.installer,
           message: `Dernière version publiée : ${data.version}. Version installée inconnue : cette copie de développement ne contient pas de numéro de version.` };
       }
+      if (["available", "package-unavailable"].includes(appUpdateActivity.status)) {
+        addAppNotification("Mise à jour ETU-AI disponible", appUpdateActivity.message, "download", {
+          eventKey: `update:app:${appUpdateActivity.version}`,
+          action: { label: "Voir l’installation", section: "installation" },
+        });
+      }
     } catch (error) {
       appUpdateActivity = { status: "error", installedVersion: appUpdateActivity?.installedVersion,
         message: error.message || "Impossible de rechercher une mise à jour." };
@@ -4109,7 +4127,6 @@ async function checkAppUpdates() {
 async function startDirectAppUpdate() {
   if (!appUpdateActivity?.installerAuthenticated || !appUpdateActivity.version) return;
   if (appUpdateActivity.status === "ready") {
-    if (!window.confirm(`ETU-AI va redémarrer pour appliquer la version ${appUpdateActivity.version}. Continuer ?`)) return;
     try {
       const response = await fetch(`/api/updates/app/install/${encodeURIComponent(appUpdateActivity.version)}`, { method: "POST" });
       const data = await response.json();
@@ -4207,7 +4224,6 @@ function renderAppUpdateDownload(list, releaseNotesOpen = false) {
 async function checkEngineUpdates() {
   if (engineUpdateActivity?.status === "checking") return;
   engineUpdateActivity = { status: "checking", message: "Recherche des versions compatibles du moteur sur GitHub…" };
-  showDownloadsView();
   const buttons = ["btn-settings-update", "btn-downloads-check-updates"].map(id => document.getElementById(id)).filter(Boolean);
   buttons.forEach(button => { button.disabled = true; });
   try {
@@ -4229,8 +4245,15 @@ async function checkEngineUpdates() {
       && compare(versionParts(item.tag), installed) > 0)
       .sort((a, b) => compare(versionParts(b.tag), versionParts(a.tag)));
     engineUpdateActivity = newer.length
-      ? { status: "available", message: "Version " + newer[0].tag + " disponible · version configurée " + data.release_tag }
+      ? { status: "available", version: newer[0].tag, installedVersion: data.release_tag, variant: newer[0].variant,
+        message: "Version " + newer[0].tag + " disponible · version configurée " + data.release_tag }
       : { status: "current", message: "Version " + data.release_tag + " · aucune version compatible plus récente trouvée." };
+    if (engineUpdateActivity.status === "available") {
+      addAppNotification("Mise à jour du moteur disponible", engineUpdateActivity.message, "download", {
+        eventKey: `update:engine:${engineUpdateActivity.variant || "default"}:${engineUpdateActivity.version}`,
+        action: { label: "Voir l’installation", section: "installation" },
+      });
+    }
   } catch (error) {
     engineUpdateActivity = { status: "error", message: error.message };
   } finally {
@@ -4447,6 +4470,10 @@ function initAppUtilities() {
   window.addEventListener("resize", drawDownloadSpeedChart);
   refreshPowerState();
   refreshDownloadManager();
+  window.setTimeout(() => {
+    void checkAppUpdates();
+    void checkEngineUpdates();
+  }, 1200);
   setInterval(refreshPowerState, 3000);
   setInterval(refreshDownloadManager, 1000);
 }
@@ -6736,6 +6763,26 @@ function addUserMessageActions(messageEl) {
   if (!bubble) return;
   const actions = document.createElement("div");
   actions.className = "message-action-row";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "message-edit-button assistant-copy-button";
+  copy.setAttribute("aria-label", "Copier le message");
+  copy.title = "Copier le message";
+  copy.innerHTML = `${window.ETUSVG?.icon("copy", "message-edit-icon") || ""}<span>Copier</span>`;
+  copy.addEventListener("click", async () => {
+    const text = bubble.querySelector(".message-user-content")?.textContent?.trim();
+    if (!text) return;
+    try {
+      await copyTextToClipboard(text);
+      copy.innerHTML = `${window.ETUSVG?.icon("check", "message-edit-icon") || ""}<span>Copié</span>`;
+      showToast("Message copié", "success", 1600);
+      setTimeout(() => {
+        copy.innerHTML = `${window.ETUSVG?.icon("copy", "message-edit-icon") || ""}<span>Copier</span>`;
+      }, 1400);
+    } catch {
+      showToast("Impossible d’accéder au presse-papiers", "warning", 2500);
+    }
+  });
   const edit = document.createElement("button");
   edit.type = "button";
   edit.className = "message-edit-button";
@@ -6744,7 +6791,7 @@ function addUserMessageActions(messageEl) {
   edit.title = "Modifier ce message";
   edit.innerHTML = `${window.ETUSVG?.icon("edit", "message-edit-icon") || ""}<span>Modifier</span>`;
   edit.addEventListener("click", () => beginUserMessageEdit(messageEl));
-  actions.append(edit);
+  actions.append(copy, edit);
   messageEl.append(actions);
 }
 
@@ -6929,10 +6976,108 @@ function highlightCode(root) {
 }
 
 function renderAssistantFragment(raw) {
-  const fragment = safeFragment(formatAssistantMarkup(raw));
+  const math = extractLatexExpressions(raw);
+  const fragment = safeFragment(formatAssistantMarkup(math.text));
+  restoreLatexExpressions(fragment, math.expressions);
   highlightCode(fragment);
   enhanceCodeBlocks(fragment);
   return fragment;
+}
+
+function extractLatexExpressions(raw) {
+  const source = String(raw || "");
+  const expressions = [];
+  let text = "";
+  let cursor = 0;
+  const isEscaped = (index) => {
+    let slashes = 0;
+    for (let i = index - 1; i >= 0 && source[i] === "\\"; i--) slashes++;
+    return slashes % 2 === 1;
+  };
+  const findClose = (start, delimiter, singleLine = false) => {
+    for (let i = start; i <= source.length - delimiter.length; i++) {
+      if (singleLine && (source[i] === "\n" || source[i] === "\r")) return -1;
+      if (source.startsWith(delimiter, i) && !isEscaped(i)) return i;
+    }
+    return -1;
+  };
+
+  while (cursor < source.length) {
+    if (source[cursor] === "`") {
+      let ticks = 1;
+      while (source[cursor + ticks] === "`") ticks++;
+      const marker = "`".repeat(ticks);
+      const close = source.indexOf(marker, cursor + ticks);
+      if (close !== -1) {
+        const end = close + ticks;
+        text += source.slice(cursor, end);
+        cursor = end;
+        continue;
+      }
+    }
+
+    let open = "";
+    let close = "";
+    let displayMode = false;
+    let singleLine = false;
+    if (source.startsWith("\\[", cursor)) { open = "\\["; close = "\\]"; displayMode = true; }
+    else if (source.startsWith("\\(", cursor)) { open = "\\("; close = "\\)"; }
+    else if (source.startsWith("$$", cursor)) { open = "$$"; close = "$$"; displayMode = true; }
+    else if (source[cursor] === "$" && !isEscaped(cursor) && source[cursor + 1] !== "$" && !/\s/.test(source[cursor + 1] || "")) {
+      open = "$"; close = "$"; singleLine = true;
+    }
+
+    if (open) {
+      const end = findClose(cursor + open.length, close, singleLine);
+      if (end > cursor + open.length && (open !== "$" || !/\s/.test(source[end - 1]))) {
+        const index = expressions.length;
+        expressions.push({ latex: source.slice(cursor + open.length, end), displayMode, token: `ETULATEXPLACEHOLDER${index}TOKEN` });
+        text += expressions[index].token;
+        cursor = end + close.length;
+        continue;
+      }
+    }
+
+    text += source[cursor++];
+  }
+  return { text, expressions };
+}
+
+function restoreLatexExpressions(root, expressions) {
+  if (!expressions.length || !window.katex) return;
+  const expressionByIndex = new Map(expressions.map((expression, index) => [String(index), expression]));
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    if (node.parentElement?.closest("code, pre")) continue;
+    const value = node.textContent;
+    const tokens = [...value.matchAll(/ETULATEXPLACEHOLDER(\d+)TOKEN/g)];
+    if (!tokens.length) continue;
+    const replacement = document.createDocumentFragment();
+    let cursor = 0;
+    for (const token of tokens) {
+      const expression = expressionByIndex.get(token[1]);
+      if (!expression) continue;
+      if (token.index > cursor) replacement.append(document.createTextNode(value.slice(cursor, token.index)));
+      const rendered = document.createElement("span");
+      rendered.className = expression.displayMode ? "etu-math etu-math-display" : "etu-math etu-math-inline";
+      try {
+        rendered.innerHTML = window.katex.renderToString(expression.latex, {
+          displayMode: expression.displayMode,
+          output: "htmlAndMathml",
+          throwOnError: false,
+          strict: "ignore"
+        });
+      } catch {
+        rendered.textContent = `${expression.displayMode ? "\\[" : "\\("}${expression.latex}${expression.displayMode ? "\\]" : "\\)"}`;
+      }
+      replacement.append(rendered);
+      cursor = token.index + token[0].length;
+    }
+    if (cursor < value.length) replacement.append(document.createTextNode(value.slice(cursor)));
+    node.replaceWith(replacement);
+  }
 }
 
 function enhanceCodeBlocks(root) {

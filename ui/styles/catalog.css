@@ -679,6 +679,8 @@ body, button, input, textarea { font-family: Inter, -apple-system, BlinkMacSyste
 :root[data-theme="light"] { --code-keyword: #6f2bba; --code-string: #1e6b37; --code-number: #954700; --code-function: #0059a6; --code-tag: #a21b51; --code-comment: #586376; }
 .message-bubble pre { max-width: 100%; overflow: auto; padding: 14px 16px; margin: 12px 0; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-secondary); white-space: pre; font: .85rem/1.65 ui-monospace, Consolas, monospace; }
 .message-bubble pre code { font: inherit; white-space: inherit; color: var(--text-main); }
+.message-bubble .etu-math-inline { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
+.message-bubble .etu-math-display { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .15em 0; }
 .message-bubble :not(pre) > code { padding: 2px 5px; border-radius: 4px; background: var(--bg-secondary); font: .88em ui-monospace, Consolas, monospace; }
 .message-bubble table { width: 100%; border-collapse: collapse; margin: 12px 0; }
 .message-bubble th, .message-bubble td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border-color); }
@@ -1140,6 +1142,7 @@ html[data-theme="dark"] {
 .notification-item-copy { display: grid; min-width: 0; gap: 5px; }
 .notification-item-copy > strong { overflow-wrap: anywhere; font-size: .84rem; }
 .notification-item-copy > p { min-height: 2.8em; overflow-wrap: anywhere; color: var(--text-main); }
+.notification-item-action { justify-self: start; min-height: 34px; margin-top: 3px; padding: 6px 11px; font-size: .78rem; }
 .notification-item-remove { display: grid; width: 28px; height: 28px; place-items: center; margin: -4px -4px 0 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font: inherit; font-size: 1.3rem; cursor: pointer; }
 .notification-item-remove:hover { background: var(--bg-tertiary); color: var(--danger); }
 .download-manager-item strong { overflow-wrap: anywhere; }

@@ -37,6 +37,71 @@ LAUNCH_MODES = ("normal", "local", "server")
 LAUNCH_MODE_FILE = ROOT_DIR / "storage" / "launch-mode.json"
 
 
+class LaunchSplash:
+    """Small, non-dismissible desktop splash shown while the local server starts."""
+    def __init__(self) -> None:
+        self.root = None
+        try:
+            import tkinter as tk
+            self.tk = tk
+            self.root = tk.Tk()
+            self.root.overrideredirect(True)
+            self.root.attributes("-topmost", True)
+            width, height = 420, 270
+            x = (self.root.winfo_screenwidth() - width) // 2
+            y = (self.root.winfo_screenheight() - height) // 2
+            self.root.geometry(f"{width}x{height}+{x}+{y}")
+            self.root.configure(bg="#111315")
+            self.root.resizable(False, False)
+            self.root.bind("<Alt-F4>", lambda _event: "break")
+            try:
+                from PIL import Image, ImageTk
+                icon = Image.open(ROOT_DIR / "assets" / "etu-ai_logo.ico").convert("RGBA")
+                icon.thumbnail((86, 86))
+                self.logo = ImageTk.PhotoImage(icon)
+                tk.Label(self.root, image=self.logo, bg="#111315").pack(pady=(30, 12))
+            except Exception:
+                tk.Label(self.root, text="ETU", fg="#a8c7fa", bg="#111315",
+                         font=("Segoe UI", 34, "bold")).pack(pady=(30, 12))
+            tk.Label(self.root, text="Bonjour, je suis ETU-AI", fg="#f1f3f4", bg="#111315",
+                     font=("Segoe UI", 17, "bold")).pack()
+            self.status = tk.Label(self.root, text="Préparation de votre espace…", fg="#aeb3ba",
+                                   bg="#111315", font=("Segoe UI", 10))
+            self.status.pack(pady=(9, 18))
+            self.track = tk.Canvas(self.root, width=300, height=4, bg="#292d32", highlightthickness=0)
+            self.track.pack()
+            self.progress = self.track.create_rectangle(0, 0, 70, 4, fill="#8ab4f8", outline="")
+            self.position, self.direction = 0, 1
+            self.root.after(16, self._animate)
+            self.root.update()
+        except Exception:
+            self.root = None
+
+    def _animate(self) -> None:
+        if self.root is None:
+            return
+        self.position += self.direction * 4
+        if self.position >= 230 or self.position <= 0:
+            self.direction *= -1
+        self.track.coords(self.progress, self.position, 0, self.position + 70, 4)
+        self.root.after(16, self._animate)
+
+    def update(self) -> None:
+        if self.root:
+            try:
+                self.root.update()
+            except self.tk.TclError:
+                self.root = None
+
+    def close(self) -> None:
+        if self.root:
+            try:
+                self.root.destroy()
+            except self.tk.TclError:
+                pass
+            self.root = None
+
+
 def saved_launch_mode() -> str:
     """Return the last selected launch mode, defaulting safely to normal."""
     try:
@@ -64,7 +129,7 @@ def configure_launch_environment(env: dict[str, str], mode: str) -> dict[str, st
     return configured
 
 
-def check_server_ready(url: str, timeout: int = 15) -> bool:
+def check_server_ready(url: str, timeout: int = 15, on_wait=None) -> bool:
     """Vérifie si le serveur local répond aux requêtes HTTP."""
     start = time.monotonic()
     while time.monotonic() - start < timeout:
@@ -78,6 +143,8 @@ def check_server_ready(url: str, timeout: int = 15) -> bool:
                             return True
         except Exception:
             pass
+        if on_wait:
+            on_wait()
         time.sleep(0.5)
     return False
 
@@ -171,17 +238,20 @@ def main(argv: list[str] | None = None) -> int:
         webbrowser.open(browser_url)
         return 0
 
+    splash = LaunchSplash()
+
     # 1. Démarrer le serveur
     try:
         process = start_server(mode)
     except RuntimeError as exc:
+        splash.close()
         print(f"[!] {exc}")
         return 1
 
     try:
         # 2. Attendre que l'API soit prête
         print("[+] Attente de la disponibilité de l'interface...")
-        if check_server_ready(SERVER_URL, timeout=20):
+        if check_server_ready(SERVER_URL, timeout=20, on_wait=splash.update):
             print(f"[OK] Serveur prêt ! Ouverture du navigateur sur {SERVER_URL}")
             if not start_companion():
                 print("[i] Fenêtre compagnon indisponible : installez requirements-desktop.txt dans le venv.")
@@ -195,8 +265,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[!] MAIA Beacon expose son API sans authentification au réseau local, port {beacon_port()}.")
                 for address in lan_ips:
                     print(f"    http://{address}:{beacon_port()}")
+            splash.close()
             webbrowser.open(browser_url)
         else:
+            splash.close()
             print("[!] Le serveur met plus de temps que prévu à démarrer.")
             print(f"    Vous pouvez ouvrir manuellement : {SERVER_URL}")
 

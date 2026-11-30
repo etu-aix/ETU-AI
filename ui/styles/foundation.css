@@ -105,8 +105,8 @@ header { background: var(--bg-primary); backdrop-filter: blur(16px); }
 .profile-picker-options { display: grid; min-height: 0; gap: 3px; overflow-y: auto; }
 .profile-picker-manage { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 5px; padding: 9px; border: 0; border-top: 1px solid var(--border-color); background: transparent; color: var(--accent-color); font: inherit; font-size: .82rem; text-align: left; cursor: pointer; }
 .profile-picker-manage:hover, .profile-picker-manage:focus-visible { color: var(--text-main); background: var(--bg-tertiary); }
-  .profile-picker-manage-icon { display: inline-flex; width: 16px; height: 16px; flex: none; }
-  .profile-picker-manage-icon svg { width: 16px; height: 16px; }
+  .profile-picker-manage-icon { display: inline-flex; width: 18px; height: 18px; flex: none; }
+  .profile-picker-manage-icon svg { display: block; width: 18px; height: 18px; }
 .profile-picker-option { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
 .profile-picker-option:hover,
 .profile-picker-option:focus-visible { background: var(--bg-tertiary); }

@@ -502,7 +502,8 @@ class SetupWizardManager:
             }
 
             port_state = probe_beacon_port(beacon_port())
-            if port_state["state"] != "free":
+            external_beacon = self.is_external_beacon()
+            if port_state["state"] != "free" and not (external_beacon and port_state["state"] == "beacon"):
                 raise RuntimeError(f"Le port {beacon_port()} est déjà occupé. Choisissez un autre port avant de lancer l’installation.")
             self.add_log("Démarrage du processus d'installation d'ETU-AI...")
 
@@ -651,6 +652,25 @@ class SetupWizardManager:
                         self.active_download_id = None
 
             self._set_step_status(2, "completed", progress=85.0)
+
+            if external_beacon:
+                self._set_step_status(3, "running", progress=90.0)
+                self.add_log("MAIA-Beacon externe déjà validé ; son démarrage reste contrôlé par son application.")
+                if not self.is_beacon_online():
+                    raise RuntimeError("Le Beacon externe ne répond plus sur le port configuré.")
+                with self.lock:
+                    self.status = "finalizing"
+                self._set_step_status(3, "completed", progress=100.0)
+                self.add_log("Réparation d’ETU-AI terminée avec succès. Le Beacon externe reste actif.")
+                self.storage.set_setting("setup_completed", "true")
+                self.storage.set_setting("setup_deferred", "false")
+                self.state_mgr.mark_setup_completed(
+                    primary_model=primary_model.get("filename"),
+                    installed_models=selected_models,
+                )
+                with self.lock:
+                    self.status = "completed"
+                return
 
             # -----------------------------------------------------------------
             # Étape 4 : Démarrage du service Beacon en arrière-plan

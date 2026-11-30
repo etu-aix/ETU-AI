@@ -32,6 +32,8 @@ Filename: "{app}\ETU-AI.exe"; Description: "Lancer ETU-AI"; Flags: nowait postin
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{app}\ai-server\deps"
+Type: filesandordirs; Name: "{app}\ai-server\.venv"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "ETU-AI"; Flags: uninsdeletevalue
