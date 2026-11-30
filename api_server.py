@@ -1040,6 +1040,17 @@ def create_conversation(data: dict[str, Any]):
     return {"conversation_id": conv_id, "title": title}
 
 
+@app.put("/api/conversations/{conv_id}/profile")
+def update_conversation_profile(conv_id: str, data: dict[str, Any]):
+    if not storage.get_conversation(conv_id):
+        raise HTTPException(status_code=404, detail="Conversation introuvable")
+    profile_id = data.get("profile_id")
+    if not isinstance(profile_id, str) or not storage.get_profile(profile_id):
+        raise HTTPException(status_code=404, detail="Profil introuvable")
+    storage.set_conversation_profile(conv_id, profile_id)
+    return {"conversation_id": conv_id, "profile_id": profile_id}
+
+
 @app.get("/api/conversations/{conv_id}/messages")
 def get_messages(conv_id: str):
     conv = storage.get_conversation(conv_id)
@@ -2478,7 +2489,12 @@ def get_server_maintenance(request: Request, refresh: bool = False):
     require_local_admin(request)
     config = load_config()
     state = read_json(STATE_FILE)
-    installed_variant = next((part.removeprefix("bin-") for part in Path(state.get("llama_exe_path", "")).parts if part.startswith("bin-")), None)
+    identity = state.get("identity") if isinstance(state.get("identity"), dict) else {}
+    installed_tag = state.get("release_tag") or identity.get("llama_release_tag")
+    installed_variant = state.get("variant") or next(
+        (part.removeprefix("bin-") for part in Path(state.get("llama_exe_path", "")).parts if part.startswith("bin-")),
+        None,
+    )
     with _server_reinstall_lock:
         progress = _server_reinstall.copy()
     try:
@@ -2490,9 +2506,9 @@ def get_server_maintenance(request: Request, refresh: bool = False):
         "variants": [{"id": item["id"], "label": item["label"], "platform": item["platform"],
                       "arch": item["arch"], "tag": item["tag"], "variant": item["variant"],
                       "compatible": item["compatible"]} for item in variants],
-        "selected_variant": next((item["id"] for item in variants if item["compatible"] and item["tag"] == config["llama_release_tag"] and item["variant"] == installed_variant), None),
+        "selected_variant": next((item["id"] for item in variants if item["compatible"] and item["tag"] == installed_tag and item["variant"] == installed_variant), None),
         "installed_variant": installed_variant,
-        "release_tag": config["llama_release_tag"],
+        "release_tag": installed_tag,
         "catalog_error": catalog_error,
         **progress,
     }

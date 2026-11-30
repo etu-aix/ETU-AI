@@ -3349,9 +3349,9 @@ async function loadServerVariants() {
     const visibleItems = showOlderToggle?.checked ? allItems : latestServerVariants(data.variants);
     menu.setItems(visibleItems, previousSelection || data.selected_variant);
     const latestTag = allItems[0]?.group;
-    const installedTag = data.installed_variant ? data.release_tag : null;
+    const installedTag = data.release_tag || null;
     const hiddenOlderInstalled = !showOlderToggle?.checked && installedTag && latestTag && installedTag !== latestTag;
-    status.textContent = data.status === "running" ? (data.message || "Réinstallation en cours…") : data.status === "error" ? data.message : data.catalog_error || `Version installée : ${data.installed_variant || "inconnue"} · ${data.release_tag}${hiddenOlderInstalled ? ` · ${installedTag} est une ancienne version masquée` : ""}`;
+    status.textContent = data.status === "running" ? (data.message || "Réinstallation en cours…") : data.status === "error" ? data.message : data.catalog_error || `Version installée : ${data.installed_variant || "variante inconnue"} · ${installedTag || "version inconnue"}${hiddenOlderInstalled ? ` · ${installedTag} est une ancienne version masquée` : ""}`;
     status.dataset.loading = data.status === "running" ? "true" : "false";
     status.setAttribute("aria-busy", data.status === "running" ? "true" : "false");
     document.getElementById("btn-settings-reinstall-server").disabled = data.status === "running" || !menu.value;
@@ -4260,9 +4260,9 @@ async function checkEngineUpdates() {
       return 0;
     };
     const installed = versionParts(data.release_tag);
-    if (!installed) throw new Error("La version installée ne permet pas une comparaison automatique. Consultez les versions dans Installation.");
+    if (!installed || !data.installed_variant) throw new Error("La version ou la variante du moteur installé est inconnue. Consultez les versions dans Installation.");
     const newer = data.variants.filter(item => item.compatible && versionParts(item.tag)
-      && (!data.installed_variant || item.variant === data.installed_variant)
+      && item.variant === data.installed_variant
       && compare(versionParts(item.tag), installed) > 0)
       .sort((a, b) => compare(versionParts(b.tag), versionParts(a.tag)));
     engineUpdateActivity = newer.length
@@ -7547,10 +7547,18 @@ function initProfiles() {
     try {
       const response = await fetch("/api/profiles/" + encodeURIComponent(profileId) + "/activate", { method: "POST" });
       if (!response.ok) throw new Error("Activation impossible");
+      if (currentConversationId) {
+        const conversationResponse = await fetch(`/api/conversations/${encodeURIComponent(currentConversationId)}/profile`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile_id: profileId }),
+        });
+        if (!conversationResponse.ok) throw new Error("Impossible de changer le profil de cette discussion");
+        loadConversations();
+      }
       preferredProfileId = profileId;
       setDisplayedProfile(profileId);
       setPickerOpen(false);
-      startNewConversation();
     } catch (error) {
       setDisplayedProfile(activeProfileId);
       showToast(escapeHtml(error.message), "warning");

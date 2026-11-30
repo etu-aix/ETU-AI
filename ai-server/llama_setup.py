@@ -235,6 +235,19 @@ def binary_identity(config: dict[str, Any]) -> dict[str, Any]:
     return {**base_identity, **platform_data}
 
 
+def installed_binary_manifest(identity: dict[str, Any], backend: str, executable: Path) -> dict[str, Any]:
+    """Describe the exact llama-server archive/build currently installed."""
+    variant = next((part.removeprefix("bin-") for part in executable.parts if part.startswith("bin-")), None)
+    return {
+        "identity": identity,
+        "backend": backend,
+        "llama_exe_path": portable_path(executable),
+        "sha256": digest(executable),
+        "release_tag": identity.get("llama_release_tag"),
+        "variant": variant,
+    }
+
+
 def download_precompiled_binary(
     target_dir: Union[str, Path],
     backend: str,
@@ -415,8 +428,7 @@ def setup_llama(
                 if candidate is not None:
                     atomic_json(
                         STATE_FILE,
-                        {"identity": identity, "backend": promoted_backend,
-                         "llama_exe_path": portable_path(candidate), "sha256": digest(candidate)},
+                        installed_binary_manifest(identity, promoted_backend, candidate),
                     )
                     return candidate
             if state.get("runtime_failure"):
@@ -438,7 +450,7 @@ def setup_llama(
         exe, actual = compile_from_source(deps / "llama-cpp-turboquant", backend, cfg, update=update)
     atomic_json(
         STATE_FILE,
-        {"identity": identity, "backend": actual, "llama_exe_path": portable_path(exe), "sha256": digest(exe)},
+        installed_binary_manifest(identity, actual, exe),
     )
     return exe
 
