@@ -53,10 +53,10 @@ from setup_utils import atomic_json, file_lock, read_json
 init_file_logger("api_server.log")
 from models_mgr.catalog import get_catalog_with_status
 from models_mgr.downloader import ModelDownloader
-from models_mgr.native import NativeInstaller
+from models_mgr.native import BundleTask, NativeInstaller
 from models_mgr.projectors import ProjectorManager, is_projector, known_text_only, matching_projectors
 from models_mgr.hf_client import hf_client, PARAMETER_RANGES
-from storage.db import StorageManager
+from storage.db import DEFAULT_PROFILE_IDS, StorageManager
 from storage.api_credentials import delete_api_key, get_api_key, set_api_key
 from storage.state_manager import state_manager
 from storage.model_performance import append_model_performance, read_model_performance
@@ -1108,8 +1108,8 @@ def activate_profile(profile_id: str):
 
 @app.delete("/api/profiles/{profile_id}")
 def delete_profile(profile_id: str):
-    if profile_id == "default":
-        raise HTTPException(status_code=400, detail="Le profil initial ne peut pas être supprimé")
+    if profile_id in DEFAULT_PROFILE_IDS:
+        raise HTTPException(status_code=400, detail="Les profils intégrés ne peuvent pas être supprimés")
     if not storage.delete_profile(profile_id):
         raise HTTPException(status_code=404, detail="Profil introuvable")
     if storage.get_setting("active_profile", "default") == profile_id:
@@ -1405,7 +1405,11 @@ def download_model(req: DownloadRequest):
     if not selected_file:
         raise HTTPException(status_code=404, detail="Fichier GGUF absent du dépôt")
     try:
+        size_bytes = selected_file.get("size") or (selected_file.get("lfs") or {}).get("size") or 0
+        downloader.check_disk_space(size_bytes, downloader.partial_size(req.repo, req.filename))
         task_id = downloader.start_download(req.repo, req.filename, selected_file.get("sha256"))
+    except OSError as exc:
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return {"task_id": task_id, "status": "started"}
@@ -1422,7 +1426,20 @@ def download_native_model(req: NativeDownloadRequest):
             raise HTTPException(status_code=404, detail="Variante absente du dépôt")
         if any(item["id"] == variant["id"] for item in native_installer.installed()):
             raise HTTPException(status_code=409, detail="Cette variante est déjà installée")
+        reusable_bytes = 0
+        target = native_installer._target(variant["id"])
+        for entry in variant["files"]:
+            path = target / str(entry["filename"])
+            expected_size = int(entry.get("size_bytes") or 0)
+            if expected_size and path.is_file() and path.stat().st_size == expected_size:
+                reusable_bytes += expected_size
+            else:
+                reusable_bytes += min(expected_size or downloader.partial_size(req.repo, path.name, path.parent),
+                                      downloader.partial_size(req.repo, path.name, path.parent))
+        downloader.check_disk_space(variant.get("size_bytes", 0), reusable_bytes)
         return {"task_id": native_installer.start(req.repo, variant), "status": "started"}
+    except OSError as exc:
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
     except ConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
@@ -1478,6 +1495,43 @@ def get_download_task(task_id: str):
     if not task:
         raise HTTPException(status_code=404, detail="Tâche introuvable")
     return task
+
+
+@app.post("/api/models/tasks/{task_id}/retry")
+def retry_download_task(task_id: str):
+    with downloader._lock:
+        previous = downloader.active_tasks.get(task_id)
+        if not previous:
+            raise HTTPException(status_code=404, detail="Tâche introuvable")
+        if previous.status not in {"error", "cancelled"}:
+            raise HTTPException(status_code=409, detail="Seuls les téléchargements échoués ou annulés peuvent être relancés")
+    try:
+        if isinstance(previous, BundleTask):
+            reusable_bytes = 0
+            target = native_installer._target(previous.variant["id"])
+            for entry in previous.variant["files"]:
+                path = target / str(entry["filename"])
+                expected_size = int(entry.get("size_bytes") or 0)
+                if expected_size and path.is_file() and path.stat().st_size == expected_size:
+                    reusable_bytes += expected_size
+                else:
+                    partial_size = downloader.partial_size(previous.repo, path.name, path.parent)
+                    reusable_bytes += min(expected_size or partial_size, partial_size)
+            downloader.check_disk_space(previous.variant.get("size_bytes", 0), reusable_bytes)
+            new_task_id = native_installer.start(previous.repo, previous.variant)
+        else:
+            downloader.check_disk_space(
+                previous.total_bytes,
+                downloader.partial_size(previous.repo, previous.filename),
+            )
+            new_task_id = downloader.start_download(
+                previous.repo, previous.filename, previous.expected_sha256, previous.local_filename
+            )
+        return {"task_id": new_task_id, "status": "started"}
+    except OSError as exc:
+        raise HTTPException(status_code=507, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/models/tasks")

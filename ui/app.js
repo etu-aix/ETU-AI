@@ -3991,6 +3991,27 @@ function renderDownloadManager(tasks, serverInstall = null) {
         await fetch(`/api/models/tasks/${encodeURIComponent(task.task_id)}/cancel`, { method: "POST" });
       });
       row.append(cancel);
+    } else if (["error", "cancelled"].includes(task.status)) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "etu-btn etu-btn-secondary";
+      retry.textContent = "Réessayer";
+      retry.addEventListener("click", async () => {
+        retry.disabled = true;
+        retry.textContent = "Relance…";
+        try {
+          const response = await fetch(`/api/models/tasks/${encodeURIComponent(task.task_id)}/retry`, { method: "POST" });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || "Relance impossible.");
+          showToast(`Téléchargement de ${escapeHtml(task.filename || task.local_filename)} relancé.`, "info");
+          refreshDownloadManager();
+        } catch (error) {
+          retry.disabled = false;
+          retry.textContent = "Réessayer";
+          showToast(error.message || "Relance impossible.", "warning");
+        }
+      });
+      row.append(retry);
     }
     groups[group].entries.append(row);
   }
@@ -6668,6 +6689,7 @@ function renderMessage(role, contentHtml, attachments = [], messageId = "", tool
     <div class="avatar ${isUser ? "user-avatar" : "ai-avatar"}">${isUser ? "VOUS" : avatarMarkup(profile.avatar)}</div>
     <div class="message-bubble"></div>
   `;
+  if (!isUser) msgDiv.querySelector(".ai-avatar")?.classList.add(profileToneClass(profile.id));
   const bubble = msgDiv.querySelector(".message-bubble");
   container.appendChild(msgDiv);
   if (isUser) {
@@ -7220,7 +7242,11 @@ function getActiveProfile() {
 }
 
 function profileOrigin(profile) {
-  return profile.id === "default" ? "Intégré à ETU-AI" : "Créé sur cet appareil";
+  return ["default", "etu-code", "etu-maths"].includes(profile.id) ? "Intégré à ETU-AI" : "Créé sur cet appareil";
+}
+
+function profileToneClass(profileId) {
+  return profileId === "default" ? "profile-tone-default" : profileId === "etu-code" ? "profile-tone-code" : profileId === "etu-maths" ? "profile-tone-maths" : "profile-tone-custom";
 }
 
 function profileModelLabel(model) {
@@ -7248,6 +7274,7 @@ function renderProfileManager() {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "profile-manager-card";
+    card.classList.add(profileToneClass(profile.id));
     card.innerHTML = `
       <span class="profile-manager-avatar" aria-hidden="true">${avatarMarkup(profile.avatar)}</span>
       <span class="profile-manager-copy">
@@ -7310,6 +7337,8 @@ function populateProfileModels(selectedModel = "") {
 
 function avatarMarkup(avatar) {
   if (avatar === "etu-ai-default-profile") return '<img src="/static/etu-ai_profile.svg?v=etu-ai-profile-white-20261126" alt="" class="profile-avatar-image">';
+  if (avatar === "etu-ai-code-profile") return '<img src="/static/etu-ai_code_profile.svg?v=etu-ai-profile-code-20261130" alt="" class="profile-avatar-image">';
+  if (avatar === "etu-ai-maths-profile") return '<img src="/static/etu-ai_maths_profile.svg?v=etu-ai-profile-maths-20261130" alt="" class="profile-avatar-image">';
   return /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(avatar || "")
     ? `<img src="${avatar}" alt="" class="profile-avatar-image">`
     : escapeHtml(avatar || "✦");
@@ -7326,7 +7355,11 @@ function setDisplayedProfile(profileId) {
   const avatar = document.getElementById("profile-select-avatar");
   const name = document.getElementById("profile-select-name");
   if (trigger && avatar && name) {
+    trigger.classList.remove("profile-tone-default", "profile-tone-code", "profile-tone-maths", "profile-tone-custom");
+    trigger.classList.add(profileToneClass(activeProfile.id));
     avatar.innerHTML = avatarMarkup(activeProfile.avatar);
+    avatar.classList.remove("profile-tone-default", "profile-tone-code", "profile-tone-maths", "profile-tone-custom");
+    avatar.classList.add(profileToneClass(activeProfile.id));
     name.textContent = activeProfile.name;
     trigger.setAttribute("aria-label", "Profil actif : " + activeProfile.name + ". Choisir un profil");
     trigger.title = "Profil actif : " + activeProfile.name;
@@ -7338,6 +7371,8 @@ function setDisplayedProfile(profileId) {
   });
   document.querySelectorAll("#chat-messages .assistant .ai-avatar").forEach((avatar) => {
     avatar.innerHTML = avatarMarkup(getActiveProfile().avatar);
+    avatar.classList.remove("profile-tone-default", "profile-tone-code", "profile-tone-maths", "profile-tone-custom");
+    avatar.classList.add(profileToneClass(getActiveProfile().id));
   });
   const modelButton = document.getElementById("btn-model-selector");
   if (modelButton) {
@@ -7352,11 +7387,12 @@ async function loadProfiles() {
   const response = await fetch("/api/profiles");
   if (!response.ok) throw new Error("Impossible de charger les profils");
   const data = await response.json();
-  assistantProfiles = data.profiles.map((profile) =>
-    profile.id === "default" && profile.avatar === "✦"
-      ? { ...profile, avatar: "etu-ai-default-profile" }
-      : profile
-  );
+  assistantProfiles = data.profiles.map((profile) => {
+    if (profile.id === "default" && profile.avatar === "✦") return { ...profile, avatar: "etu-ai-default-profile" };
+    if (profile.id === "etu-code") return { ...profile, avatar: "etu-ai-code-profile" };
+    if (profile.id === "etu-maths") return { ...profile, avatar: "etu-ai-maths-profile" };
+    return profile;
+  });
   preferredProfileId = data.active_profile_id;
   if (!currentConversationId) activeProfileId = preferredProfileId;
   const options = document.getElementById("profile-options");
@@ -7365,6 +7401,7 @@ async function loadProfiles() {
     const option = document.createElement("button");
     option.type = "button";
     option.className = "profile-picker-option";
+    option.classList.add(profileToneClass(profile.id));
     option.setAttribute("role", "option");
     option.dataset.profileId = profile.id;
     option.innerHTML = '<span class="profile-picker-avatar" aria-hidden="true">' + avatarMarkup(profile.avatar) + '</span><span class="profile-picker-option-name"></span><svg class="profile-picker-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>';
@@ -7384,7 +7421,7 @@ function editProfile(profile = null) {
   document.getElementById("profile-instructions").value = profile?.instructions || "";
   populateProfileModels(profile?.model || "");
   document.getElementById("profile-form-title").textContent = profile ? `Modifier ${profile.name}` : "Créer un profil";
-  document.getElementById("profile-delete").hidden = !profile || profile.id === "default";
+  document.getElementById("profile-delete").hidden = !profile || ["default", "etu-code", "etu-maths"].includes(profile.id);
   document.getElementById("profile-form-error").textContent = "";
   window.refreshWorkshopPublication?.(profile);
 }
@@ -7549,7 +7586,7 @@ function initProfiles() {
   });
   document.getElementById("profile-delete").addEventListener("click", async () => {
     const id = document.getElementById("profile-id").value;
-    if (!id || id === "default" || !confirm("Supprimer ce profil ? Ses conversations utiliseront ETU-AI.")) return;
+    if (!id || ["default", "etu-code", "etu-maths"].includes(id) || !confirm("Supprimer ce profil ? Ses conversations utiliseront ETU-AI.")) return;
     const response = await fetch(`/api/profiles/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!response.ok) {
       document.getElementById("profile-form-error").textContent = "Suppression impossible";

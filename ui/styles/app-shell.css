@@ -587,6 +587,9 @@ header {
   color: #fff;
 }
 
+.avatar.ai-avatar.profile-tone-code { background: #8b5cf6; }
+.avatar.ai-avatar.profile-tone-maths { background: #1f9d68; }
+
 .message-bubble {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);

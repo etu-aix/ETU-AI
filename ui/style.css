@@ -1,8 +1,8 @@
 /* Style entry point. Sections are kept in source order to preserve the cascade. */
-@import url("/static/styles/foundation.css?v=openai-account-1");
+@import url("/static/styles/foundation.css?v=profile-color-2");
 @import url("/static/styles/app-shell.css?v=companion-chat-fix-1");
 @import url("/static/styles/chat-overlays.css");
 @import url("/static/styles/setup-wizard.css?v=setup-motion-2");
 @import url("/static/styles/catalog.css?v=latex-rendering-1");
-@import url("/static/styles/settings.css?v=hardware-preference-2");
+@import url("/static/styles/settings.css?v=profile-color-2");
 @import url("/static/styles/wiki.css?v=7");

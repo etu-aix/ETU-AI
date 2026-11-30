@@ -8,6 +8,7 @@ import http.client
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import threading
 import time
@@ -115,6 +116,29 @@ class ModelDownloader:
     def validate_reference(repo: str, filename: str) -> None:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not re.fullmatch(r"[A-Za-z0-9_.-]+\.gguf", filename, re.IGNORECASE):
             raise ValueError("Dépôt ou nom de fichier GGUF invalide")
+
+    def check_disk_space(self, required_bytes: int, reusable_bytes: int = 0) -> None:
+        """Refuse un téléchargement connu si le volume cible ne peut pas le contenir."""
+        required_bytes = max(0, int(required_bytes or 0))
+        reusable_bytes = max(0, int(reusable_bytes or 0))
+        if not required_bytes:
+            return
+        free_bytes = shutil.disk_usage(self.models_dir).free
+        reusable_bytes = min(required_bytes, reusable_bytes)
+        if free_bytes + reusable_bytes < required_bytes:
+            missing = required_bytes - free_bytes - reusable_bytes
+            raise OSError(
+                f"Espace disque insuffisant : il manque environ {missing / 1024 ** 3:.1f} Go "
+                f"sur le volume des modèles. Libérez de l’espace puis réessayez."
+            )
+
+    def partial_size(self, repo: str, filename: str, directory: Optional[Path] = None) -> int:
+        repo_tag = hashlib.sha256(repo.encode("utf-8")).hexdigest()[:12]
+        partial_file = (directory or self.models_dir) / f"{filename}.{repo_tag}.part"
+        try:
+            return partial_file.stat().st_size
+        except OSError:
+            return 0
 
     def start_download(self, repo: str, filename: str, expected_sha256: Optional[str] = None, local_filename: Optional[str] = None) -> str:
         """Démarre le téléchargement d'un modèle et renvoie son identifiant de tâche."""

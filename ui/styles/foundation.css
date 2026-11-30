@@ -114,6 +114,22 @@ header { background: var(--bg-primary); backdrop-filter: blur(16px); }
 .profile-picker-option-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-picker-check { display: none; flex: 0 0 16px; width: 16px; height: 16px; color: var(--accent-color); }
 .profile-picker-option.is-selected .profile-picker-check { display: block; }
+.profile-tone-code { --profile-color: #8b5cf6; }
+.profile-tone-maths { --profile-color: #1f9d68; }
+.profile-tone-default { --profile-color: var(--accent-color); }
+.profile-tone-custom { --profile-color: var(--accent-color); }
+.profile-picker-trigger.profile-tone-code,
+.profile-picker-trigger.profile-tone-maths,
+.profile-picker-trigger.profile-tone-default { border-color: color-mix(in srgb, var(--profile-color) 35%, transparent); }
+.profile-picker-avatar.profile-tone-code,
+.profile-picker-avatar.profile-tone-maths,
+.profile-picker-avatar.profile-tone-default { background: color-mix(in srgb, var(--profile-color) 15%, var(--bg-tertiary)); color: var(--profile-color); }
+.profile-picker-option.profile-tone-code.is-selected,
+.profile-picker-option.profile-tone-maths.is-selected,
+.profile-picker-option.profile-tone-default.is-selected { border-color: color-mix(in srgb, var(--profile-color) 40%, transparent); background: color-mix(in srgb, var(--profile-color) 12%, var(--bg-tertiary)); }
+.profile-picker-option.profile-tone-code .profile-picker-check,
+.profile-picker-option.profile-tone-maths .profile-picker-check,
+.profile-picker-option.profile-tone-default .profile-picker-check { color: var(--profile-color); }
 .profile-dialog { width: min(720px, calc(100vw - 32px)); }
 .profile-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .profile-item {
