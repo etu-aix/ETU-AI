@@ -7136,6 +7136,35 @@ function extractLatexExpressions(raw) {
   };
 
   while (cursor < source.length) {
+    // Keep fenced Markdown code blocks untouched so code containing `$...$`
+    // or `\(...\)` is never mistaken for a math expression.
+    const atLineStart = cursor === 0 || source[cursor - 1] === "\n";
+    if (atLineStart) {
+      const fence = source.slice(cursor).match(/^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)/);
+      if (fence) {
+        const marker = fence[1];
+        const markerChar = marker[0];
+        const minimumLength = marker.length;
+        let end = cursor + fence[0].length;
+        let closingFenceEnd = -1;
+        while (end < source.length) {
+          const lineEnd = source.indexOf("\n", end);
+          const nextEnd = lineEnd === -1 ? source.length : lineEnd + 1;
+          const line = source.slice(end, lineEnd === -1 ? source.length : lineEnd);
+          const closing = line.match(/^ {0,3}(`+|~+)[ \t]*\r?$/);
+          if (closing && closing[1][0] === markerChar && closing[1].length >= minimumLength) {
+            closingFenceEnd = nextEnd;
+            break;
+          }
+          end = nextEnd;
+        }
+        const blockEnd = closingFenceEnd === -1 ? source.length : closingFenceEnd;
+        text += source.slice(cursor, blockEnd);
+        cursor = blockEnd;
+        continue;
+      }
+    }
+
     if (source[cursor] === "`") {
       let ticks = 1;
       while (source[cursor + ticks] === "`") ticks++;
