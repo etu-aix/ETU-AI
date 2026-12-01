@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ETU-AI | Assistant Étudiant Autonome</title>
-  <link rel="stylesheet" href="/static/style.css?v=profile-color-3">
+  <link rel="stylesheet" href="/static/style.css?v=profile-motion-11">
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css?v=0.16.22">
   <link rel="stylesheet" href="/static/styles/settings.css?v=profile-color-3">
   <link rel="stylesheet" href="/static/styles/components.css?v=server-icons-3">
@@ -746,7 +746,7 @@
             <button type="button" id="btn-attach" class="attach-btn" title="Ajouter" aria-label="Ajouter" aria-haspopup="menu" aria-expanded="false" aria-controls="attach-dropdown-menu"><span data-svg-icon="plus" aria-hidden="true"></span></button>
             <div id="attach-dropdown-menu" class="attach-dropdown-menu" role="menu" aria-label="Ajouter au message" hidden>
               <button type="button" role="menuitem" id="btn-attach-file"><span data-svg-icon="upload" aria-hidden="true"></span><span>Importer un fichier</span></button>
-              <button type="button" role="menuitemcheckbox" id="btn-thinking-mode" aria-checked="true" hidden><span data-svg-icon="thinking" aria-hidden="true"></span><span class="attach-menu-copy"><span>Mode thinking</span><small id="thinking-mode-status">Activé</small></span><span class="attach-menu-check" aria-hidden="true"></span></button>
+              <button type="button" role="menuitemcheckbox" id="btn-thinking-mode" aria-checked="false" hidden><span data-svg-icon="thinking" aria-hidden="true"></span><span class="attach-menu-copy"><span>Mode thinking</span><small id="thinking-mode-status">Désactivé</small></span><span class="attach-menu-check" aria-hidden="true"></span></button>
               <button type="button" role="menuitemcheckbox" id="btn-web-search" aria-checked="false" disabled title="Activez la recherche Web dans Paramètres · Mes données"><span data-svg-icon="globe" aria-hidden="true"></span><span class="attach-menu-copy"><span>Recherche web</span><small id="web-search-status">Désactivée dans Mes données</small></span><span class="attach-menu-check" aria-hidden="true"></span></button>
             </div>
           </div>
@@ -768,7 +768,7 @@
                 <div class="model-effort-heading"><strong id="model-effort-label">Effort de réflexion</strong><span id="model-effort-model"></span></div>
                 <p id="model-effort-hint" class="model-effort-hint" hidden></p>
                 <div id="model-effort-options" class="model-effort-options" role="group" aria-labelledby="model-effort-label"></div>
-                <label class="model-thinking-toggle" id="model-thinking-toggle-wrap" hidden><input id="model-thinking-enabled" type="checkbox" checked><span>Activer le thinking</span></label>
+                <label class="model-thinking-toggle" id="model-thinking-toggle-wrap" hidden><input id="model-thinking-enabled" type="checkbox"><span>Activer le thinking</span></label>
               </section>
               <p id="model-dropdown-status" class="model-dropdown-status" role="status" aria-live="polite"></p>
               <div class="model-dropdown-footer">
@@ -930,11 +930,11 @@
             <span id="api-provider-brand-state" class="api-provider-brand-state">À configurer</span>
           </div>
           <div id="chatgpt-auth-method-wrap" hidden>
-            <label for="chatgpt-auth-method">Connexion ChatGPT</label>
-            <select id="chatgpt-auth-method">
-              <option value="account">Compte ChatGPT</option>
-              <option value="api_key">Clé API OpenAI</option>
-            </select>
+            <span class="chatgpt-auth-heading">Choisissez une méthode de connexion</span>
+            <div class="chatgpt-auth-choices" role="group" aria-label="Méthode de connexion OpenAI">
+              <button type="button" class="etu-btn etu-btn-secondary" data-chatgpt-auth="api_key" aria-pressed="false">Utiliser une clé API</button>
+              <button type="button" class="etu-btn etu-btn-secondary" data-chatgpt-auth="account" aria-pressed="false">Se connecter avec ChatGPT</button>
+            </div>
             <p id="chatgpt-api-key-note" class="etu-text" hidden>La clé API est facturée séparément par OpenAI et n’utilise pas le forfait ChatGPT.</p>
           </div>
           <div id="chatgpt-account-panel" class="chatgpt-account-panel" hidden>
@@ -1166,7 +1166,7 @@
   <script src="/static/vendor/echarts-6.1.0.min.js?v=6.1.0"></script>
   <script src="/static/svg-manager.js?v=settings-icon-5"></script>
   <script src="/static/components.js?v=settings-library-2"></script>
-  <script src="/static/app.js?v=latex-rendering-1"></script>
+  <script src="/static/app.js?v=profile-motion-11"></script>
   <script src="/static/wiki.js?v=10"></script>
   <script src="/static/etu-bridge.js?v=connection-ui-6"></script>
   <script src="/static/etu-remote.js?v=connection-ui-6"></script>

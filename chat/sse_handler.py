@@ -60,6 +60,7 @@ class ChatStreamHandler:
         existing_user_message_id: Optional[str] = None,
         web_search: bool = False,
         reasoning_effort: Optional[str] = None,
+        context_size: Optional[int] = None,
     ) -> AsyncGenerator[str, None]:
         """Track cancellation and retain partial answers when the client stops reading."""
         task = asyncio.current_task()
@@ -73,7 +74,7 @@ class ChatStreamHandler:
         interrupted = False
         if self.wiki:
             self.wiki.begin_chat()
-        stream = self._stream_chat(conversation_id, user_message, model_name, profile, attachments, existing_user_message_id, web_search, reasoning_effort)
+        stream = self._stream_chat(conversation_id, user_message, model_name, profile, attachments, existing_user_message_id, web_search, reasoning_effort, context_size)
         try:
             async for event in stream:
                 payload = json.loads(event.split("data: ", 1)[1])
@@ -115,6 +116,7 @@ class ChatStreamHandler:
         existing_user_message_id: Optional[str] = None,
         web_search: bool = False,
         reasoning_effort: Optional[str] = None,
+        context_size: Optional[int] = None,
     ) -> AsyncGenerator[str, None]:
         """Générateur asynchrone émettant des blocs SSE formatés en JSON."""
         # 1. Sauvegarde du message utilisateur dans SQLite
@@ -133,7 +135,7 @@ class ChatStreamHandler:
         yield self._sse_event("user_message", {"message_id": message_id})
 
         # 2. Récupération de l'historique récent
-        raw_history = load_attachments(self.storage, self.storage.get_messages(conversation_id)[-8:])
+        raw_history = load_attachments(self.storage, self.storage.get_messages(conversation_id))
         system_message = build_system_message()
         if profile:
             name = profile.get("name", "ETU-AI")
@@ -141,21 +143,28 @@ class ChatStreamHandler:
             system_message["content"] += f"\n\nNom de cet assistant : {name}."
             if instructions:
                 system_message["content"] += f"\nInstructions du profil : {instructions}"
-        # Garder le contexte utile sans ralentir le pré-remplissage sur CPU.
+        # Pour les modèles locaux, réserver une marge pour le prompt système et la réponse.
+        # Les limites cloud ne sont pas normalisées entre fournisseurs : dans ce cas,
+        # transmettre l'historique complet et laisser le fournisseur appliquer sa limite.
         recent = []
-        remaining = 10000
-        for msg in reversed(raw_history[-8:]):
-            # Une interface coupée au milieu d'un script ne peut pas être corrigée
-            # correctement lors du tour suivant. Garder sa source récente entière.
-            is_interface = msg["role"] == "assistant" and ("```html" in msg["content"].lower() or "<script" in msg["content"].lower())
-            limit = min(remaining, 8000 if is_interface else (1800 if msg["role"] == "user" else 1200))
-            if limit <= 0:
+        remaining = max(0, int((context_size or 0) * 2.5) - 8000) if context_size else None
+        recent_history = list(reversed(raw_history))
+        for index, msg in enumerate(recent_history):
+            is_current_message = index == 0
+            if not is_current_message and remaining is not None and remaining <= 0:
                 break
+            if is_current_message:
+                content = msg["content"]
+                recent.append({"role": msg["role"], "content": content, "attachments": msg.get("attachments", [])})
+                if remaining is not None:
+                    remaining -= len(content)
+                continue
             content = msg["content"]
-            if len(content) > limit:
-                content = "[Interface précédente trop longue pour le contexte courant : recréer un fragment complet si nécessaire.]" if is_interface else content[:limit] + "…"
+            if remaining is not None and len(content) > remaining:
+                break
             recent.append({"role": msg["role"], "content": content, "attachments": msg.get("attachments", [])})
-            remaining -= len(content)
+            if remaining is not None:
+                remaining -= len(content)
         messages: list[dict[str, Any]] = [system_message, *reversed(recent)]
 
         # Etu2 publiera un contrat GET découvrable. Les anciens outils de démonstration

@@ -251,9 +251,11 @@ html[data-theme="dark"] .api-provider-mark img { filter: invert(1); }
 .chatgpt-account-panel > label { color: var(--text-muted); font-size: .76rem; font-weight: 650; }
 .chatgpt-account-panel select { width: 100%; min-height: 44px; padding: 10px 13px; border: 1px solid var(--border-color); border-radius: 11px; background: var(--bg-primary); color: var(--text-main); font: inherit; }
 .chatgpt-account-panel select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-color) 25%, transparent); }
-#chatgpt-auth-method { width: 100%; min-height: 44px; padding: 10px 13px; border: 1px solid var(--border-color); border-radius: 11px; background: var(--bg-primary); color: var(--text-main); font: inherit; }
-#chatgpt-auth-method:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-color) 25%, transparent); }
 #chatgpt-auth-method-wrap[hidden] { display: none; }
+.chatgpt-auth-heading { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: .76rem; font-weight: 650; }
+.chatgpt-auth-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.chatgpt-auth-choices > button { min-height: 44px; }
+.chatgpt-auth-choices > button[aria-pressed="true"] { border-color: var(--accent-color); background: color-mix(in srgb, var(--accent-color) 12%, var(--bg-secondary)); }
 .chatgpt-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .chatgpt-account-actions > button { min-height: 44px; }
 .chatgpt-account-actions > button[hidden], .chatgpt-account-panel select[hidden] { display: none; }

@@ -1099,7 +1099,9 @@ async function initApiSettings() {
     const nativeProvider = preset.type !== "openai";
     document.getElementById("api-key-label").childNodes[0].textContent = accountProvider ? "Clé API OpenAI " : "Clé API ";
     document.getElementById("chatgpt-auth-method-wrap").hidden = !accountProvider;
-    document.getElementById("chatgpt-auth-method").value = chatgptAuthMethod;
+    document.querySelectorAll("[data-chatgpt-auth]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.chatgptAuth === chatgptAuthMethod));
+    });
     document.getElementById("chatgpt-api-key-note").hidden = !accountProvider || chatgptAuthMethod !== "api_key";
     document.getElementById("chatgpt-account-panel").hidden = !accountMode;
     document.querySelector(".api-key-intro strong").textContent = accountMode ? "Votre compte reste privé" : "Vos clés restent privées";
@@ -1170,6 +1172,8 @@ async function initApiSettings() {
           renderProviderBrand("openai", currentConfig);
           setKeyStatus(true);
           await loadProviderModels({ hasSavedKey: true, selected: checkedModels() });
+          document.getElementById("api-provider-models")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          document.getElementById("api-provider-model-search")?.focus({ preventScroll: true });
           return;
         }
         if (state.flow.status === "error") throw new Error(state.flow.message || "Connexion annulée.");
@@ -1348,8 +1352,8 @@ async function initApiSettings() {
       ? "Clé saisie. Utilisez ↻ pour charger les modèles."
       : "Utilisez ↻ pour recharger les modèles du fournisseur.";
   });
-  document.getElementById("chatgpt-auth-method").addEventListener("change", async (event) => {
-    chatgptAuthMethod = event.target.value;
+  document.querySelectorAll("[data-chatgpt-auth]").forEach((button) => button.addEventListener("click", async () => {
+    chatgptAuthMethod = button.dataset.chatgptAuth;
     applyProviderPreset("openai", true);
     renderProviderBrand("openai", { ...currentConfig, auth_method: chatgptAuthMethod });
     document.getElementById("api-provider-key").value = "";
@@ -1364,7 +1368,7 @@ async function initApiSettings() {
     } else {
       await loadProviderModels({ hasSavedKey: currentConfig.has_api_key, selected: checkedModels() });
     }
-  });
+  }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -4601,7 +4605,7 @@ function initModelSelector() {
     try {
       const key = `etu-model-reasoning:${modelId}`;
       const previous = JSON.parse(localStorage.getItem(key) || "{}");
-      localStorage.setItem(key, JSON.stringify({ ...previous, enabled: thinkingToggle?.checked !== false, ...(selected ? { effort: selected.dataset.effort } : {}) }));
+      localStorage.setItem(key, JSON.stringify({ ...previous, enabled: thinkingToggle?.checked === true, ...(selected ? { effort: selected.dataset.effort } : {}) }));
     } catch {}
   };
   document.getElementById("model-effort-options")?.addEventListener("click", event => {
@@ -4756,28 +4760,36 @@ function renderReasoningControls(model) {
   const modelId = model?.id || model?.model;
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(`etu-model-reasoning:${modelId}`) || "{}"); } catch {}
-  document.body.classList.toggle("thinking-mode-on", Boolean(modelId) && saved.enabled !== false);
   const efforts = Array.isArray(model?.reasoning_efforts) ? model.reasoning_efforts : [];
   const levels = efforts.filter(value => value !== "none");
   panel.hidden = !["openai", "chatgpt"].includes(model?.provider_type);
-  if (panel.hidden) { panel.dataset.modelId = ""; return; }
+  if (panel.hidden) {
+    panel.dataset.modelId = "";
+    document.body.classList.remove("thinking-mode-on");
+    return;
+  }
   panel.dataset.modelId = modelId;
   document.getElementById("model-effort-model").textContent = model.name || model.model;
   hint.hidden = levels.length > 0;
   hint.textContent = model.reasoningError ? "Niveaux indisponibles. Rouvrez le menu pour réessayer." : reasoningCapabilitiesRequested.has(modelId) ? "Ce modèle ne communique pas ses niveaux d’effort." : "Recherche des niveaux disponibles…";
   options.hidden = levels.length === 0;
-  if (!levels.length) { document.getElementById("model-thinking-toggle-wrap").hidden = true; options.replaceChildren(); return; }
+  if (!levels.length) {
+    document.getElementById("model-thinking-toggle-wrap").hidden = true;
+    options.replaceChildren();
+    document.body.classList.remove("thinking-mode-on");
+    return;
+  }
   const selected = levels.includes(saved.effort) ? saved.effort : (levels.includes("medium") ? "medium" : levels[0]);
   const canDisable = efforts.includes("none");
   document.getElementById("model-thinking-toggle-wrap").hidden = !canDisable;
   const thinkingMenuItem = document.getElementById("btn-thinking-mode");
   if (thinkingMenuItem) {
     thinkingMenuItem.hidden = !canDisable;
-    thinkingMenuItem.setAttribute("aria-checked", String(!canDisable || saved.enabled !== false));
-    document.getElementById("thinking-mode-status").textContent = !canDisable || saved.enabled !== false ? "Activé" : "Désactivé";
+    thinkingMenuItem.setAttribute("aria-checked", String(!canDisable || saved.enabled === true));
+    document.getElementById("thinking-mode-status").textContent = !canDisable || saved.enabled === true ? "Activé" : "Désactivé";
   }
-  toggle.checked = !canDisable || saved.enabled !== false;
-  document.body.classList.toggle("thinking-mode-on", toggle.checked);
+  toggle.checked = !canDisable || saved.enabled === true;
+  document.body.classList.toggle("thinking-mode-on", canDisable && toggle.checked);
   options.replaceChildren(...levels.map(value => {
     const button = document.createElement("button");
     button.type = "button";
@@ -4811,6 +4823,7 @@ function updateModelUI(activeModelName, installedModels, remoteModels = null) {
   const providerLogoIds = new Set(["openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "together", "deepseek", "xai", "cerebras", "fireworks", "perplexity", "nvidia", "sambanova", "deepinfra", "github-models", "maia-systems"]);
   const profileModel = getActiveProfile().model;
   const displayedModel = profileModel || currentActiveModel;
+  updateProfileModelEyes();
   const profileHint = document.getElementById("model-profile-hint");
   if (profileHint) profileHint.hidden = !profileModel;
 
@@ -4965,6 +4978,14 @@ function updateModelUI(activeModelName, installedModels, remoteModels = null) {
     });
     filterModelDropdownList();
   }
+}
+
+function updateProfileModelEyes() {
+  const selected = getActiveProfile().model || currentActiveModel;
+  const normalize = value => String(value || "").replace(/\\/g, "/").split("/").pop().replace(/\.gguf$/i, "").toLowerCase();
+  const isCloud = String(selected || "").startsWith("api:");
+  const isLoaded = Boolean(selected && currentModelReady && normalize(selected) === normalize(currentActiveModel));
+  document.body.dataset.profileModelEyes = isCloud || isLoaded ? "open" : "closed";
 }
 
 function getModelParameterCount(item) {
@@ -5137,6 +5158,7 @@ async function switchActiveModel(modelFilename, displayName = null, source = "lo
       if (source === "local") {
         currentModelReady = false;
         currentModelState = "selected";
+        updateProfileModelEyes();
       } else {
         loadServerStatus();
         void refreshProviderQuota();
@@ -5216,6 +5238,8 @@ async function loadServerStatus() {
     updateModelUI(currentActiveModel, availableInstalledModels, remoteApiModels);
   } catch (err) {
     console.warn("Serveur de status non joignable :", err);
+    currentModelReady = false;
+    updateProfileModelEyes();
   }
 }
 
@@ -5726,7 +5750,7 @@ function initChatForm() {
         assistantBubble.classList.remove("streaming");
         finalizeAssistantBubble(bubbleContent);
       }
-      setAssistantActivity(assistantBubble, "done", "");
+      if (bubbleContent.dataset.streamError !== "true") setAssistantActivity(assistantBubble, "done", "");
     } catch (err) {
       if (controller.signal.aborted || requestViewVersion !== chatViewVersion) return;
       if (!accepted) {
@@ -6122,12 +6146,59 @@ function handleStreamEvent(data, bubbleEl) {
     finishStreamRender(bubbleEl);
     streamMarkup.delete(bubbleEl);
     bubbleEl.dataset.streamError = "true";
+    setAssistantActivity(bubbleEl.closest(".message"), "error", "Erreur de réponse");
     bubbleEl.innerHTML = `<p class="etu-text etu-badge-warning">${escapeHtml(data.message || "La requête a échoué.")}</p>`;
   }
 }
 
+function setProfileMood(avatar, mood) {
+  const art = avatar?.querySelector(".profile-avatar-art");
+  if (!avatar || !art || avatar.dataset.mood === mood) return;
+  if (avatar._profilePendingMood === mood) return;
+  const version = (avatar._profileMoodVersion || 0) + 1;
+  avatar._profileMoodVersion = version;
+  avatar._profilePendingMood = mood;
+  const apply = () => {
+    if (avatar._profileMoodVersion !== version || !avatar.isConnected) return;
+    avatar._profilePendingMood = null;
+    avatar.dataset.mood = mood;
+    art.dataset.profileMood = mood;
+    if (mood === "happy" || mood === "excited") {
+      const wrapper = art.querySelector(".profile-logo-wrapper");
+      const finish = () => {
+        if (avatar.dataset.mood === mood && !avatar._profilePendingMood) setProfileMood(avatar, "idle");
+      };
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) finish();
+      else wrapper?.addEventListener("animationend", finish, { once: true });
+    }
+  };
+  const current = avatar.dataset.mood;
+  const anchor = art.querySelector(current === "thinking" ? ".profile-path-head" : ".profile-logo-wrapper");
+  const animations = anchor?.getAnimations().filter(animation => animation.animationName && animation.playState === "running") || [];
+  if (!animations.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { apply(); return; }
+  const animation = animations[0];
+  const timing = animation.effect.getComputedTiming();
+  const duration = Number(timing.duration);
+  if (!Number.isFinite(duration) || duration <= 0) { apply(); return; }
+  const elapsed = Number(animation.currentTime) || 0;
+  const cycle = animation.animationName === "idleBreathe" ? duration * 2 : duration;
+  const remaining = cycle - (elapsed % cycle);
+  setTimeout(apply, remaining);
+}
+
 function setAssistantActivity(message, state, label) {
   if (!message) return;
+  const avatar = message.querySelector(".ai-avatar");
+  if (avatar?.querySelector(".profile-avatar-art, img[data-profile-avatar]")) {
+    if (state === "done") {
+      if (!avatar._profileCompleted) {
+        avatar._profileCompleted = true;
+        setProfileMood(avatar, Math.random() < .5 ? "happy" : "excited");
+      }
+    } else {
+      setProfileMood(avatar, state === "error" ? "glitch" : state === "stopped" ? "idle" : "thinking");
+    }
+  }
   let activity = message.querySelector(".assistant-activity");
   if (state === "done") {
     activity?.remove();
@@ -6624,6 +6695,42 @@ function addAssistantActions(message, bubble) {
     }
   });
 
+  const regenerate = document.createElement("button");
+  regenerate.type = "button";
+  regenerate.className = "assistant-action-button assistant-regenerate-button";
+  regenerate.setAttribute("aria-label", "Régénérer la réponse");
+  regenerate.innerHTML = `${window.ETUSVG?.icon("update", "assistant-action-icon") || ""}<span>Régénérer</span>`;
+  regenerate.addEventListener("click", async () => {
+    const userMessage = message.previousElementSibling;
+    const messageId = userMessage?.classList.contains("user") ? userMessage.dataset.messageId : "";
+    const content = userMessage?.querySelector(".message-user-content")?.textContent?.trim();
+    if (!messageId || !content || document.getElementById("chat-form").dataset.busy === "true") return;
+    regenerate.disabled = true;
+    try {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(currentConversationId)}/messages/${encodeURIComponent(messageId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Régénération impossible.");
+      let next = userMessage.nextElementSibling;
+      while (next) {
+        const following = next.nextElementSibling;
+        next.remove();
+        next = following;
+      }
+      pendingEditedMessage = { messageId, userBubble: userMessage, attachments: [] };
+      const input = document.getElementById("chat-input");
+      input.value = content;
+      resizeChatInput();
+      document.getElementById("chat-form").requestSubmit();
+    } catch (error) {
+      regenerate.disabled = false;
+      showToast(error.message || "Régénération impossible.", "warning", 2500);
+    }
+  });
+
   const details = document.createElement("details");
   details.className = "assistant-telemetry";
   const summary = document.createElement("summary");
@@ -6639,7 +6746,7 @@ function addAssistantActions(message, bubble) {
   progress.hidden = true;
   panel.append(list, progress);
   details.append(summary, panel);
-  actions.append(copy, details);
+  actions.append(copy, regenerate, details);
   message.appendChild(actions);
   updateAssistantTelemetry(bubble, true);
 }
@@ -6689,7 +6796,11 @@ function renderMessage(role, contentHtml, attachments = [], messageId = "", tool
     <div class="avatar ${isUser ? "user-avatar" : "ai-avatar"}">${isUser ? "VOUS" : avatarMarkup(profile.avatar)}</div>
     <div class="message-bubble"></div>
   `;
-  if (!isUser) msgDiv.querySelector(".ai-avatar")?.classList.add(profileToneClass(profile.id));
+  if (!isUser) {
+    const avatar = msgDiv.querySelector(".ai-avatar");
+    avatar?.classList.add(profileToneClass(profile.id));
+    if (builtInProfileArt[profile.avatar]) avatar.dataset.mood = "idle";
+  }
   const bubble = msgDiv.querySelector(".message-bubble");
   container.appendChild(msgDiv);
   if (isUser) {
@@ -7335,10 +7446,79 @@ function populateProfileModels(selectedModel = "") {
   window.refreshWorkshopModelChoices?.();
 }
 
+const builtInProfileArt = {
+  "etu-ai-default-profile": "/static/etu-ai_profile.svg",
+  "etu-ai-code-profile": "/static/etu-ai_code_profile.svg",
+  "etu-ai-maths-profile": "/static/etu-ai_maths_profile.svg",
+};
+const profileArtCache = new Map();
+let profileArtQueued = false;
+
+function hydrateProfileArt() {
+  profileArtQueued = false;
+  document.querySelectorAll("img[data-profile-avatar]").forEach((image) => {
+    const url = builtInProfileArt[image.dataset.profileAvatar];
+    if (!url || image.dataset.loadingArt) return;
+    image.dataset.loadingArt = "true";
+    if (!profileArtCache.has(url)) {
+      profileArtCache.set(url, fetch(url).then((response) => {
+        if (!response.ok) throw new Error("Profil SVG indisponible");
+        return response.text();
+      }).then((source) => {
+        const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+        if (svg.localName !== "svg" || svg.querySelectorAll(":scope > path").length !== 4) throw new Error("Profil SVG invalide");
+        svg.querySelectorAll("title, desc").forEach((node) => node.remove());
+        svg.removeAttribute("role");
+        svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+        svg.setAttribute("aria-hidden", "true");
+        svg.setAttribute("focusable", "false");
+        const artwork = [...svg.children];
+        const [head, body, rightEye, leftEye] = artwork.filter((node) => node.localName === "path");
+        const background = artwork.filter((node) => node.localName !== "path");
+        const wrapper = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        wrapper.classList.add("profile-logo-wrapper");
+        head.classList.add("profile-path-head");
+        body.classList.add("profile-path-body");
+        const makeEye = (eyePath, side) => {
+          const eye = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          eye.classList.add(`profile-eye-${side}`);
+          const normal = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          normal.classList.add("profile-eye-default");
+          normal.append(eyePath);
+          const happy = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          happy.classList.add("profile-eye-happy");
+          happy.setAttribute("d", side === "left" ? "M 665 495 L 715 542 L 665 589" : "M 871 495 L 821 541 L 871 589");
+          happy.setAttribute("fill", "none");
+          happy.setAttribute("stroke", eyePath.getAttribute("fill") || "currentColor");
+          happy.setAttribute("stroke-width", "26");
+          happy.setAttribute("stroke-linecap", "round");
+          happy.setAttribute("stroke-linejoin", "round");
+          happy.style.display = "none";
+          eye.append(normal, happy);
+          return eye;
+        };
+        wrapper.append(head, body, makeEye(rightEye, "right"), makeEye(leftEye, "left"));
+        svg.replaceChildren(...background, wrapper);
+        svg.classList.add("profile-avatar-image", "profile-avatar-art");
+        const mood = image.closest(".ai-avatar")?.dataset.mood || "idle";
+        svg.setAttribute("data-profile-mood", mood);
+        return svg;
+      }).catch(() => null));
+    }
+    profileArtCache.get(url).then((art) => {
+      if (art && image.isConnected) image.replaceWith(art.cloneNode(true));
+    });
+  });
+}
+
 function avatarMarkup(avatar) {
-  if (avatar === "etu-ai-default-profile") return '<img src="/static/etu-ai_profile.svg?v=etu-ai-profile-white-20261126" alt="" class="profile-avatar-image">';
-  if (avatar === "etu-ai-code-profile") return '<img src="/static/etu-ai_code_profile.svg?v=etu-ai-profile-code-20261130" alt="" class="profile-avatar-image">';
-  if (avatar === "etu-ai-maths-profile") return '<img src="/static/etu-ai_maths_profile.svg?v=etu-ai-profile-maths-20261130" alt="" class="profile-avatar-image">';
+  if (builtInProfileArt[avatar]) {
+    if (!profileArtQueued) {
+      profileArtQueued = true;
+      queueMicrotask(hydrateProfileArt);
+    }
+    return `<img src="${builtInProfileArt[avatar]}" alt="" class="profile-avatar-image" data-profile-avatar="${avatar}">`;
+  }
   return /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(avatar || "")
     ? `<img src="${avatar}" alt="" class="profile-avatar-image">`
     : escapeHtml(avatar || "✦");

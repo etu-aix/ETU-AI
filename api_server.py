@@ -977,6 +977,12 @@ async def chat_stream_endpoint(req: ChatRequest):
         if len(combined) > 6 or sum(int(item.get("size") or 0) for item in combined) > 20 * 1024 * 1024:
             raise HTTPException(status_code=422, detail="6 fichiers maximum et 20 Mo au total pour ce message.")
     _active_chat_conversations.add(conv_id)
+    local_context_size = None
+    if not str(req.model or profile.get("model") or "").startswith("api:"):
+        inference_config = load_config()
+        local_context_size = int(inference_config.get("context_size", 4096))
+        if inference_config.get("backend") == "npu":
+            local_context_size = min(local_context_size, 1024)
 
     async def guarded_stream():
         stream = stream_handler.stream_chat(
@@ -985,6 +991,7 @@ async def chat_stream_endpoint(req: ChatRequest):
             existing_user_message_id=req.edit_message_id,
             web_search=req.web_search,
             reasoning_effort=req.reasoning_effort,
+            context_size=local_context_size,
         )
         try:
             async for event in stream:

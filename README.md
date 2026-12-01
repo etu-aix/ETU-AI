@@ -4,6 +4,10 @@ Dans **Paramètres → Modèles → Modèles locaux**, la liste des modèles ins
 
 Assistant local pour les étudiants du BUT Informatique. L'interface et le bridge restent sur `127.0.0.1:8900` et `127.0.0.1:8901`. MAIA-Beacon écoute par défaut sur `127.0.0.1:11343`.
 
+Au repos, l’avatar du chat ferme les yeux lorsque le modèle local sélectionné n’est pas chargé dans MAIA-Beacon ; il les ouvre pour un modèle local prêt ou un modèle cloud.
+
+Les avatars SVG des trois profils intégrés s'animent dans le sélecteur et l'aperçu. Dans le chat, ils réagissent à la réflexion, à la consultation d'un outil et à la rédaction ; une réponse terminée déclenche une animation aléatoire joyeuse ou excitée, tandis qu'une erreur déclenche un glitch. Les animations sont désactivées par la préférence système de réduction des mouvements ; les images locales restent visibles sans réseau.
+
 ## Désinstallation Windows
 
 Dans **Paramètres → Installation → Maintenance**, **Désinstaller** ferme ETU-AI puis ouvre le désinstalleur Windows. Cette action est disponible dans la version installée par le setup ; elle supprime le moteur d’IA et ses dépendances téléchargées, tout en conservant les données locales et les modèles.
