@@ -13,6 +13,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import webbrowser
@@ -92,6 +93,31 @@ class LaunchSplash:
                 self.root.update()
             except self.tk.TclError:
                 self.root = None
+
+    def wait_for(self, check) -> bool:
+        """Keep Tk's event loop responsive while a readiness probe does network I/O."""
+        if self.root is None:
+            return check()
+
+        finished = threading.Event()
+        result = {"ready": False}
+
+        def run_check() -> None:
+            try:
+                result["ready"] = check()
+            finally:
+                finished.set()
+
+        def poll() -> None:
+            if finished.is_set():
+                self.root.quit()
+            elif self.root is not None:
+                self.root.after(30, poll)
+
+        threading.Thread(target=run_check, daemon=True).start()
+        self.root.after(30, poll)
+        self.root.mainloop()
+        return result["ready"]
 
     def close(self) -> None:
         if self.root:
@@ -251,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # 2. Attendre que l'API soit prête
         print("[+] Attente de la disponibilité de l'interface...")
-        if check_server_ready(SERVER_URL, timeout=20, on_wait=splash.update):
+        if splash.wait_for(lambda: check_server_ready(SERVER_URL, timeout=20)):
             print(f"[OK] Serveur prêt ! Ouverture du navigateur sur {SERVER_URL}")
             if not start_companion():
                 print("[i] Fenêtre compagnon indisponible : installez requirements-desktop.txt dans le venv.")
